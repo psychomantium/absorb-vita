@@ -48,3 +48,8 @@ vita:
 
 flutter:
   uses-material-design: true
+  assets:
+    - LICENSE
+    - NOTICE.md
+    - third_party/flutter-vita/LICENSE
+    - third_party/flutter-vita/NOTICE

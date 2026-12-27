@@ -1,3 +1,7 @@
+// Modified copy of flutter-vita's audioplayers_vita Dart plugin for Absorb Vita.
+// Upstream: https://github.com/flutter-vita/flutter-vita (zlib License; see LICENSE).
+// Changes: local Absorb Vita playback integration and progressive .part support.
+// This is an altered version, not the original flutter-vita source file.
 import 'dart:async';
 import 'dart:convert';
 

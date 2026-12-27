@@ -140,6 +140,17 @@ Two log files matter, and they live in different folders:
    - **Stops after `boot: first frame presented`** — a plugin call hung; the next lines name it.
 3. `ux0:data/flutter-vita/stall.txt` and `stall.log` hold the embedder's own stall report when a UI thread goes silent.
 
+## What is in v1.17
+
+- **License/compliance packaging**:
+  - The app's MIT `LICENSE`, `NOTICE.md`, and flutter-vita's zlib
+    `LICENSE`/`NOTICE` are bundled inside the VPK as app assets.
+  - **Settings → About → Licenses & notices** opens the bundled license texts
+    in-app.
+  - The modified `plugins/audioplayers_vita` copy is now plainly marked as an
+    altered version of flutter-vita's plugin in its source headers, pubspec,
+    and README, with the upstream zlib license included in that folder.
+
 ## What is in v1.16
 
 - Added a clear personal-use notice to the README, project page, third-party

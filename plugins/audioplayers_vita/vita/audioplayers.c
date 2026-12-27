@@ -1,3 +1,8 @@
+// Modified copy of flutter-vita's audioplayers_vita C plugin for Absorb Vita.
+// Upstream: https://github.com/flutter-vita/flutter-vita (zlib License; see LICENSE).
+// Changes: progressive MP3/FLAC/AAC .part streaming, wait-at-EOF reads,
+// seek/duration fixes and Absorb Vita integration.
+// This is an altered version, not the original flutter-vita source file.
 // audioplayers on the Vita.
 //
 // A player is a thread. Two kinds of source:

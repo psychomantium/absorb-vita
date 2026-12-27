@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../app_state.dart';
@@ -240,6 +241,12 @@ class SettingsScreen extends StatelessWidget {
                           fontSize: 12, height: 1.4, color: Color(0xFFB6C2D4)),
                     ),
                     const SizedBox(height: 8),
+                    TextButton.icon(
+                      onPressed: () => _showLicenses(context),
+                      icon: const Icon(Icons.description_outlined, size: 16),
+                      label: const Text('Licenses & notices'),
+                    ),
+                    const SizedBox(height: 2),
                     const Text(
                       'Buttons: D-pad / left stick moves focus, ✕ activates, ○ goes back.\n'
                       'Library: L/R switch library, △ sort, □ refresh, SELECT downloads, START player.\n'
@@ -294,6 +301,47 @@ class SettingsScreen extends StatelessWidget {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(content: Text(result)));
+  }
+
+  Future<void> _showLicenses(BuildContext context) async {
+    const paths = [
+      'LICENSE',
+      'NOTICE.md',
+      'third_party/flutter-vita/LICENSE',
+      'third_party/flutter-vita/NOTICE',
+    ];
+    final sections = <String>[];
+    for (final path in paths) {
+      try {
+        final text = await rootBundle.loadString(path);
+        sections.add('=== $path ===\n$text');
+      } catch (_) {
+        sections.add('=== $path ===\n(not available)');
+      }
+    }
+    if (!context.mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Licenses & notices'),
+        content: SizedBox(
+          width: 520,
+          height: 380,
+          child: SingleChildScrollView(
+            child: Text(
+              sections.join('\n\n'),
+              style: const TextStyle(fontSize: 10, height: 1.35),
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
   }
 }
 
