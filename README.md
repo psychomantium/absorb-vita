@@ -383,6 +383,49 @@ Two log files matter, and they live in different folders:
 
 Only one audio player can be active at a time on the Vita (single BGM port).
 
+<a id="faststart-remux"></a>
+
+### Making existing M4B/M4A/MP4 files stream immediately (optional, lossless)
+
+MP3 and FLAC files on the server stream progressively right away. For
+M4A/M4B/MP4 files, streaming starts straight away only when the MP4 `moov`
+index sits **before** the audio `mdat` (the "faststart" layout). If the index is
+at the end — common for Audible files and some rippers — the app has to
+download the whole file before it can play.
+
+You can rewrite just the MP4 container **without re-encoding** the audio:
+
+```sh
+# M4B output
+ffmpeg -i book.m4b \
+  -map 0:a -map 0:v? -map_chapters 0 -map_metadata 0 \
+  -c copy -movflags +faststart -f ipod book.faststart.m4b
+
+# M4A output (or use -f mp4 for a .mp4 file)
+ffmpeg -i book.m4a \
+  -map 0:a -map 0:v? -map_chapters 0 -map_metadata 0 \
+  -c copy -movflags +faststart -f ipod book.faststart.m4a
+```
+
+- `-c copy` leaves the AAC audio packets bit-for-bit untouched; no quality is lost.
+- Chapters, metadata and embedded cover art are copied (`-map 0:v?` copies
+  attached cover images; `-map_chapters 0` keeps chapters).
+- Check the output yourself (duration, chapters, cover, playback) and **keep a
+  backup of the original until verified**.
+- Replace the original on the server (or point Audiobookshelf at the new file)
+  and run an Audiobookshelf library scan so it picks up the new file size.
+- In a real 325-file M4A/M4B/MP4 library, 106 files had the index at the end;
+  after this remux every one of them was faststart and streamed immediately.
+
+If ffmpeg fails with `dimensions not set` on an old iTunes file, its embedded
+cover stream has a malformed 0×0 header. Remux audio and chapters only
+(`-map 0:a -map 0:v?` removed), or extract/repair the cover separately;
+Audiobookshelf normally serves a separate cover image anyway.
+
+This only helps MP4-family files with the index at the end. MP3/FLAC already
+stream progressively; WAV still waits for completion; OGG Vorbis/Opus remains
+unsupported.
+
 ### Adding more codecs
 
 The Vita hardware decoders (`sceAudiodec`) cover MP3, AAC, ATRAC9 and CELP; audio

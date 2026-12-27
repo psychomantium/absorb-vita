@@ -109,6 +109,8 @@
     .step h3 { margin: 0 0 .3rem; font-size: .98rem; }
     .step p { margin: 0; color: var(--muted); font-size: .9rem; }
     code { background: #0a0e13; border: 1px solid #1c2733; border-radius: 6px; padding: .12rem .35rem; font-size: .86em; color: #bfe8ff; }
+    pre { background: #0a0e13; border: 1px solid #1c2733; border-radius: 12px; padding: 1rem 1.1rem; overflow-x: auto; font-size: .82rem; line-height: 1.5; color: #bfe8ff; }
+    pre code { background: transparent; border: 0; padding: 0; font-size: inherit; color: inherit; }
 
     .notice {
       margin-top: 1rem; border: 1px solid #24303f; border-radius: 14px;
@@ -142,6 +144,7 @@
       </a>
       <nav>
         <a href="#features">Features</a>
+        <a href="#streaming">Streaming tips</a>
         <a href="#install">Install</a>
         <a href="#build">Build</a>
         <a href="https://github.com/psychomantium/absorb-vita">GitHub</a>
@@ -226,6 +229,32 @@
             <h3>Vita-first controls</h3>
             <p>D-pad, left stick, face buttons, and front/rear touch all work. Playback stays simple with large, readable screens.</p>
           </article>
+        </div>
+      </section>
+
+      <section id="streaming">
+        <h2 class="section-title">Make existing M4B/M4A books stream immediately</h2>
+        <p class="section-sub">
+          MP3 and FLAC files stream progressively right away. M4A/M4B/MP4 files
+          stream immediately only when the MP4 <code>moov</code> index comes before the
+          audio <code>mdat</code> (“faststart”). If the index is at the end, the app must
+          download the whole track before playing. You can rewrite the container
+          <strong>losslessly, without re-encoding audio</strong>, using ffmpeg:
+        </p>
+        <pre><code>ffmpeg -i book.m4b \
+  -map 0:a -map 0:v? -map_chapters 0 -map_metadata 0 \
+  -c copy -movflags +faststart -f ipod book.faststart.m4b
+
+# For .m4a use the same command with -f ipod; for .mp4 use -f mp4</code></pre>
+        <div class="notice">
+          <strong>Notes:</strong> <code>-c copy</code> leaves AAC audio packets bit-for-bit
+          untouched and preserves chapters, metadata and cover art. Keep a backup of
+          the original until you have checked the output, replace the file on your
+          server, and run an Audiobookshelf library scan. This only helps MP4-family
+          files whose index is at the end — MP3/FLAC already stream progressively,
+          WAV still waits for completion, and OGG Vorbis/Opus is unsupported.
+          See the <a href="https://github.com/psychomantium/absorb-vita#faststart-remux">README</a>
+          for the full guide and cover-art troubleshooting.
         </div>
       </section>
 
