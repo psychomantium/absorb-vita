@@ -93,7 +93,8 @@ class FakeAudiobookshelf {
     final res = req.response;
 
     if (path == '/login' && req.method == 'POST') {
-      final body = jsonDecode(await utf8.decodeStream(req)) as Map<String, dynamic>;
+      final body =
+          jsonDecode(await utf8.decodeStream(req)) as Map<String, dynamic>;
       if (body['username'] == 'tester' && body['password'] == 'secret') {
         res.headers.contentType = ContentType.json;
         res.write(jsonEncode({
@@ -128,9 +129,8 @@ class FakeAudiobookshelf {
 
     // Every other endpoint requires the token either as Bearer or ?token=.
     const validTokens = {'valid-token', 'refreshed-token'};
-    final bearer = (auth ?? '').startsWith('Bearer ')
-        ? auth!.substring(7)
-        : null;
+    final bearer =
+        (auth ?? '').startsWith('Bearer ') ? auth!.substring(7) : null;
     if (!validTokens.contains(token) && !validTokens.contains(bearer)) {
       res.statusCode = 401;
       res.write('unauthorized');
@@ -141,7 +141,9 @@ class FakeAudiobookshelf {
     if (path == '/api/authorize' && req.method == 'POST') {
       await req.drain<void>();
       res.headers.contentType = ContentType.json;
-      res.write(jsonEncode({'user': {'id': 'u1'}}));
+      res.write(jsonEncode({
+        'user': {'id': 'u1'}
+      }));
       await res.close();
       return;
     }
@@ -157,7 +159,10 @@ class FakeAudiobookshelf {
     }
     if (path == '/api/libraries/$libId/items') {
       res.headers.contentType = ContentType.json;
-      res.write(jsonEncode({'results': [item], 'total': 1}));
+      res.write(jsonEncode({
+        'results': [item],
+        'total': 1
+      }));
       await res.close();
       return;
     }
@@ -239,7 +244,8 @@ class FakeAudiobookshelf {
         final m = RegExp(r'bytes=(\d+)-').firstMatch(range);
         final start = int.parse(m!.group(1)!);
         res.statusCode = 206;
-        res.headers.set('Content-Range', 'bytes $start-${audio.length - 1}/${audio.length}');
+        res.headers.set('Content-Range',
+            'bytes $start-${audio.length - 1}/${audio.length}');
         res.headers.contentLength = audio.length - start;
         res.add(Uint8List.sublistView(audio, start));
       } else {
@@ -281,7 +287,12 @@ void main() {
     prefs = FilePrefsStore('${sandbox!.path}/prefs.json');
     server = await FakeAudiobookshelf.start();
     api = AbsApi(prefs);
-    downloads = DownloadManager(api, dataRootOverride: sandbox!.path);
+    downloads = DownloadManager(
+      api,
+      dataRootOverride: sandbox!.path,
+      prefs: prefs,
+      downloadRootOverride: '${sandbox!.path}/downloads',
+    );
     downloads.prepare();
   });
 
@@ -338,23 +349,24 @@ void main() {
     expect(series.series.single.bookCount, 1);
     expect(series.series.single.coverItemId, FakeAudiobookshelf.itemId);
 
-    final seriesBooks = await api.getSeriesBooks(
-        FakeAudiobookshelf.libId, 'series-1');
+    final seriesBooks =
+        await api.getSeriesBooks(FakeAudiobookshelf.libId, 'series-1');
     expect(seriesBooks.books.single.id, FakeAudiobookshelf.itemId);
 
     final authors = await api.getLibraryAuthors(FakeAudiobookshelf.libId);
     expect(authors.authors.single.name, 'A. Tester');
     expect(authors.authors.single.numBooks, 1);
 
-    final authorBooks = await api.getAuthorBooks(
-        FakeAudiobookshelf.libId, 'author-1');
+    final authorBooks =
+        await api.getAuthorBooks(FakeAudiobookshelf.libId, 'author-1');
     expect(authorBooks.books.single.title, 'The Vita Audiobook');
 
     expect(api.authorImageUrl('author-1'),
         contains('/api/authors/author-1/image'));
   });
 
-  test('server search groups books, series and authors; narrators work', () async {
+  test('server search groups books, series and authors; narrators work',
+      () async {
     await api.login(server.baseUrl, 'tester', 'secret');
     final res = await api.searchLibrary(FakeAudiobookshelf.libId, 'vita');
     expect(res.books.single.id, FakeAudiobookshelf.itemId);
@@ -373,7 +385,8 @@ void main() {
   test('bad credentials give a readable error', () async {
     await expectLater(
       api.login(server.baseUrl, 'tester', 'wrong'),
-      throwsA(isA<AbsApiException>().having((e) => e.statusCode, 'status', 401)),
+      throwsA(
+          isA<AbsApiException>().having((e) => e.statusCode, 'status', 401)),
     );
   });
 
@@ -406,7 +419,8 @@ void main() {
     expect(server.requestPaths, contains('/auth/refresh'));
   });
 
-  test('download streams to disk and resumes from a partial .part file', () async {
+  test('download streams to disk and resumes from a partial .part file',
+      () async {
     await api.login(server.baseUrl, 'tester', 'secret');
     final book = await api.getItem(FakeAudiobookshelf.itemId);
 
@@ -440,5 +454,91 @@ void main() {
     expect(server.rangeRequests, greaterThanOrEqualTo(1));
     expect(downloads.isDownloaded(book), isTrue);
     expect(downloads.downloadedTracks(book.id).single.path, queued.path);
+  });
+
+  test('new downloads use readable subfolders and can be moved to another root',
+      () async {
+    await api.login(server.baseUrl, 'tester', 'secret');
+    final book = await api.getItem(FakeAudiobookshelf.itemId);
+
+    downloads.enqueueBook(book);
+    final entry = downloads.entryForTrack(book.id, 1)!;
+    expect(entry.path, contains('/downloads/The Vita Audiobook [aaaaaaaa]/'));
+    expect(entry.path, endsWith('/001_track1.mp3'));
+    expect(entry.folderName, 'The Vita Audiobook [aaaaaaaa]');
+
+    final deadline = DateTime.now().add(const Duration(seconds: 20));
+    while (downloads.active != null && DateTime.now().isBefore(deadline)) {
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    }
+    expect(entry.completed, isTrue, reason: 'error=${entry.error}');
+    expect(File(entry.path).existsSync(), isTrue);
+
+    // Change the download folder and relocate the already-downloaded track.
+    final newRoot = '${sandbox!.path}/relocated/Audiobooks';
+    expect(downloads.setDownloadRoot(newRoot), isTrue);
+    expect(downloads.downloadRoot, newRoot);
+    expect(prefs.getString(DownloadManager.downloadRootPref), newRoot);
+
+    final summary = await downloads.moveDownloads();
+    expect(summary, contains('1 track'));
+    final movedPath = '$newRoot/The Vita Audiobook [aaaaaaaa]/001_track1.mp3';
+    expect(entry.path, movedPath);
+    expect(File(movedPath).existsSync(), isTrue);
+    expect(File(movedPath).readAsBytesSync(), equals(server.audio));
+    expect(downloads.downloadedTracks(book.id).single.path, movedPath);
+
+    // The moved path is persisted in the manifest and still loads after restart.
+    final reloaded = DownloadManager(
+      api,
+      dataRootOverride: sandbox!.path,
+      prefs: prefs,
+      downloadRootOverride: newRoot,
+    );
+    reloaded.prepare();
+    expect(reloaded.downloadedTracks(book.id).single.path, movedPath);
+    expect(reloaded.downloadedTracks(book.id).single.completed, isTrue);
+
+    // Reject invalid locations without changing the current folder.
+    expect(DownloadManager.validateDownloadRoot('music/Audiobooks'), isNotNull);
+    expect(DownloadManager.validateDownloadRoot('ux0:'), isNotNull);
+    expect(downloads.setDownloadRoot('not-a-vita-path'), isFalse);
+    expect(downloads.downloadRoot, newRoot);
+  });
+
+  test('partially downloaded files and sidecars move with their entry',
+      () async {
+    await api.login(server.baseUrl, 'tester', 'secret');
+    final book = await api.getItem(FakeAudiobookshelf.itemId);
+    final oldRoot = '${sandbox!.path}/oldroot';
+    downloads.setDownloadRoot(oldRoot);
+    const folderName = 'The Vita Audiobook [aaaaaaaa]';
+    final folder = '${downloads.downloadRoot}/$folderName';
+    final path = '$folder/001_track1.mp3';
+    Directory(folder).createSync(recursive: true);
+    File('$path.part').writeAsBytesSync([1, 2, 3, 4]);
+    File('$path.part.size').writeAsStringSync('1000');
+    downloads.entries.add(DownloadEntry(
+      itemId: book.id,
+      trackIndex: 1,
+      title: 'Part 1',
+      filename: '001_track1.mp3',
+      path: path,
+      folderName: folderName,
+      ino: FakeAudiobookshelf.ino,
+      totalBytes: 1000,
+      duration: 42.0,
+      mimeType: 'audio/mpeg',
+    ));
+
+    final newRoot = '${sandbox!.path}/newroot';
+    expect(downloads.setDownloadRoot(newRoot), isTrue);
+    final summary = await downloads.moveDownloads();
+    expect(summary, contains('1 track'));
+    final newPath = '$newRoot/$folderName/001_track1.mp3';
+    expect(downloads.entries.single.path, newPath);
+    expect(File('$newPath.part').readAsBytesSync(), [1, 2, 3, 4]);
+    expect(File('$newPath.part.size').readAsStringSync(), '1000');
+    expect(File('$path.part').existsSync(), isFalse);
   });
 }

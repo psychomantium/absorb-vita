@@ -25,12 +25,14 @@ class AbsTrack {
   /// 1-based index of the track in the book.
   final int index;
   final String title;
+
   /// Path such as `/api/items/<itemId>/file/<ino>`.
   final String contentUrl;
   final String mimeType;
   final String codec;
   final double duration;
   final int size;
+
   /// Optional offset in seconds from the start of the book.
   final double? startOffset;
 
@@ -73,7 +75,9 @@ class AbsTrack {
   String get fileExtension {
     final lower = '$mimeType $codec'.toLowerCase();
     if (lower.contains('mpeg') || lower.contains('mp3')) return 'mp3';
-    if (lower.contains('mp4') || lower.contains('m4a') || lower.contains('aac')) {
+    if (lower.contains('mp4') ||
+        lower.contains('m4a') ||
+        lower.contains('aac')) {
       return 'm4a';
     }
     if (lower.contains('wav')) return 'wav';
@@ -207,8 +211,8 @@ class AbsBook {
   factory AbsBook.fromJson(Map<String, dynamic> json) {
     final media =
         (json['media'] as Map<String, dynamic>?) ?? <String, dynamic>{};
-    final metadata = (media['metadata'] as Map<String, dynamic>?) ??
-        <String, dynamic>{};
+    final metadata =
+        (media['metadata'] as Map<String, dynamic>?) ?? <String, dynamic>{};
     final rawTracks = (media['tracks'] as List<dynamic>?) ?? const [];
     final tracks = <AbsTrack>[];
     for (var i = 0; i < rawTracks.length; i++) {
@@ -229,8 +233,8 @@ class AbsBook {
     final author = (metadata['authorName'] as String?) ??
         (metadata['author'] as String?) ??
         authors.join(', ');
-    final series = (metadata['seriesName'] as String?) ??
-        seriesNames.join(', ');
+    final series =
+        (metadata['seriesName'] as String?) ?? seriesNames.join(', ');
     final published = metadata['publishedYear'];
     final publisher = metadata['publisher'];
 
@@ -364,7 +368,13 @@ class DownloadEntry {
   final int trackIndex;
   String title;
   final String filename;
-  final String path;
+
+  /// Full path of the completed track (or the target path while downloading).
+  /// Mutable so moving the download folder can update it in the manifest.
+  String path;
+
+  /// Subfolder below the download root used for this book.
+  String folderName;
   String ino;
   int totalBytes;
   double duration;
@@ -372,6 +382,7 @@ class DownloadEntry {
   int downloadedBytes;
   bool completed;
   String? error;
+
   /// Set when the download queue has explicitly paused this entry.
   bool paused;
 
@@ -381,6 +392,7 @@ class DownloadEntry {
     required this.title,
     required this.filename,
     required this.path,
+    this.folderName = '',
     required this.ino,
     required this.totalBytes,
     required this.duration,
@@ -391,9 +403,8 @@ class DownloadEntry {
     this.paused = false,
   });
 
-  double get fraction => totalBytes > 0
-      ? (downloadedBytes / totalBytes).clamp(0.0, 1.0)
-      : 0;
+  double get fraction =>
+      totalBytes > 0 ? (downloadedBytes / totalBytes).clamp(0.0, 1.0) : 0;
 
   Map<String, dynamic> toJson() => {
         'itemId': itemId,
@@ -401,6 +412,7 @@ class DownloadEntry {
         'title': title,
         'filename': filename,
         'path': path,
+        'folderName': folderName,
         'ino': ino,
         'totalBytes': totalBytes,
         'duration': duration,
@@ -417,6 +429,7 @@ class DownloadEntry {
         title: (json['title'] as String?) ?? '',
         filename: (json['filename'] as String?) ?? '',
         path: (json['path'] as String?) ?? '',
+        folderName: (json['folderName'] as String?) ?? '',
         ino: (json['ino'] as String?) ?? '',
         totalBytes: (json['totalBytes'] as num?)?.toInt() ?? 0,
         duration: (json['duration'] as num?)?.toDouble() ?? 0,

@@ -124,7 +124,7 @@ class AbsAppState extends ChangeNotifier {
 
       prefs = await PrefsStore.open(root, log: BootLog.write);
       api = AbsApi(prefs);
-      downloads = DownloadManager(api, dataRootOverride: root);
+      downloads = DownloadManager(api, dataRootOverride: root, prefs: prefs);
       downloads.prepare();
       pending = PendingProgress(prefs);
       player = VitaPlayer(api, downloads, pending, prefs);

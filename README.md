@@ -16,6 +16,9 @@ offline, and syncs listening progress back to the server.
 > or endorsed by the Absorb project, Audiobookshelf, or Sony Interactive
 > Entertainment. “PlayStation” and “PS Vita” are trademarks of Sony
 > Interactive Entertainment.
+>
+> **Project notes:** Written mostly by **DeepSeek**, with direction, review and
+> testing by the project author. Tested on a **PS Vita PCH-2000 Slim**.
 
 The latest release VPK is attached to
 [GitHub Releases](https://github.com/psychomantium/absorb-vita/releases/latest).
@@ -97,10 +100,13 @@ Optional, only if you want to deploy builds over Wi-Fi with `flutter-vita run`: 
 - **Book details**: cover, author, duration, server listening progress, **Download / Resume / Pause / Delete / Play**.
 - **Downloads**: shows every file's progress, size, speed state, error, and pause-all/resume-all. Interrupted downloads resume from the `.part` file with an HTTP `Range` request; no need to start over.
 - **Player**: play/pause, ±30 s skip, chapter list, sync-now. Progress is written to `PATCH /api/me/progress/:id` every 20 s, on pause/seek/stop, and on completion. If the server is unreachable the position is queued locally and flushed on the next successful connection.
-- **Settings**: server status, storage used, data path, pending progress sync, custom CA toggle, sign out.
+- **Settings**: server status, storage used, download folder (change / move existing downloads), pending progress sync, custom CA toggle, auto-dim, sign out.
 
 Data is stored under `ux0:data/ABSOR0001/`:
-- `downloads/` — audio files and `manifest.json`
+- `downloads/manifest.json` — index of downloaded books/tracks (the audio files
+  themselves default to `ux0:music/Audiobooks/<book>/`; change the destination
+  and move existing files in **Settings → Download folder**)
+- `downloads/` — legacy default audio folder (used if selected or as fallback)
 - `cache/covers/` — cover thumbnails (auto-pruned to 120 files)
 - `cache/libraries.json` — offline library listing
 - `support/shared_preferences.json` — server URL, token, positions
@@ -125,6 +131,28 @@ Two log files matter, and they live in different folders:
    - **Stops after `main: dart started`** — the first frame was never presented.
    - **Stops after `boot: first frame presented`** — a plugin call hung; the next lines name it.
 3. `ux0:data/flutter-vita/stall.txt` and `stall.log` hold the embedder's own stall report when a UI thread goes silent.
+
+## What is in v1.15
+
+- **Configurable download folder + move existing downloads**:
+  - New downloads default to **`ux0:music/Audiobooks`**, with each book in a
+    readable subfolder such as `The Hobbit [0a1b2c3d]` (title + short item id).
+    If that path cannot be created, the app falls back to
+    `ux0:data/ABSOR0001/downloads`.
+  - **Settings → Download folder → Change folder** lets you pick a preset
+    (`ux0:music/Audiobooks`, the old app-data folder, or the current path) or
+    enter any custom Vita device path such as `ux0:music/Audiobooks` or
+    `ux0:data/ABSOR0001/downloads`.
+  - **Move existing downloads** relocates all downloaded, partial (`.part`)
+    and sidecar (`.part.size`) files to the currently selected folder, updates
+    the download manifest paths, and leaves entries already in place alone.
+    Destinations are never overwritten; moves on the same memory card are
+    atomic renames, with a chunked copy fallback for cross-device moves.
+  - Download metadata (the manifest) stays in
+    `ux0:data/ABSOR0001/downloads/manifest.json`, so upgrading preserves the
+    list of downloaded books regardless of the chosen folder.
+  - Deleting a book removes its files and cleans up its empty subfolder, even
+    after the files were moved.
 
 ## What is in v1.14
 

@@ -16,17 +16,28 @@ import 'prefs.dart';
 /// multi-hour book never sits in the Vita's 256 MB of RAM. An interrupted
 /// download keeps its `.part` file and resumes with an HTTP Range request.
 class DownloadManager extends ChangeNotifier {
+  static const String defaultDownloadRoot = 'ux0:music/Audiobooks';
+  static const String downloadRootPref = 'abs_vita.download_root';
+
   final AbsApi api;
+  final PrefsStore? prefs;
   late final String dataRoot;
-  late final String downloadDir;
   late final String coverDir;
   late final String _manifestPath;
+
+  String _downloadRoot = defaultDownloadRoot;
+  String get downloadRoot => _downloadRoot;
+
+  /// Backwards-compatible name used by older code/tests; this is the folder
+  /// where new book subfolders are created.
+  String get downloadDir => _downloadRoot;
 
   final List<DownloadEntry> entries = [];
   final List<DownloadEntry> _queue = [];
   DownloadEntry? active;
   String? statusMessage;
   bool paused = false;
+  bool moving = false;
 
   /// False until [prepare] has created the folders and read the manifest.
   /// Nothing is written to the card before that, so a console that cannot
@@ -63,7 +74,12 @@ class DownloadManager extends ChangeNotifier {
     return client;
   }
 
-  DownloadManager(this.api, {String? dataRootOverride}) {
+  DownloadManager(
+    this.api, {
+    String? dataRootOverride,
+    this.prefs,
+    String? downloadRootOverride,
+  }) {
     var root = dataRootOverride;
     if (root == null) {
       try {
@@ -76,9 +92,70 @@ class DownloadManager extends ChangeNotifier {
       }
     }
     dataRoot = root;
-    downloadDir = '$dataRoot/downloads';
     coverDir = '$dataRoot/cache/covers';
-    _manifestPath = '$downloadDir/manifest.json';
+    // Keep the manifest at its original app-data location so upgrading from
+    // the old default (downloads directly under dataRoot) preserves entries.
+    _manifestPath = '$dataRoot/downloads/manifest.json';
+    final savedRoot =
+        downloadRootOverride ?? prefs?.getString(downloadRootPref);
+    if (savedRoot != null && savedRoot.trim().isNotEmpty) {
+      _downloadRoot = normalizeDownloadRoot(savedRoot);
+    }
+  }
+
+  /// Normalize a user-entered Vita folder path, e.g. `ux0:music/Audiobooks`.
+  /// Invalid input returns [defaultDownloadRoot].
+  static String normalizeDownloadRoot(String raw) {
+    var p = raw.trim().replaceAll('\\', '/');
+    if (p.isEmpty) return defaultDownloadRoot;
+    // Absolute host paths are useful for tests/development; Vita device paths
+    // look like `ux0:music/Audiobooks`.
+    if (p.startsWith('/')) {
+      var rest = p.replaceAll(RegExp(r'/+'), '/');
+      while (rest.length > 1 && rest.endsWith('/')) {
+        rest = rest.substring(0, rest.length - 1);
+      }
+      if (rest.isEmpty || rest == '/') return defaultDownloadRoot;
+      if (rest.contains('..')) return defaultDownloadRoot;
+      return rest;
+    }
+    final colon = p.indexOf(':');
+    if (colon <= 0) return defaultDownloadRoot;
+    final dev = p.substring(0, colon).trim().toLowerCase();
+    if (!RegExp(r'^[a-z0-9_]+$').hasMatch(dev)) return defaultDownloadRoot;
+    var rest = p.substring(colon + 1).replaceAll(RegExp(r'/+'), '/');
+    rest = rest.replaceFirst(RegExp(r'^/+'), '');
+    while (rest.length > 1 && rest.endsWith('/')) {
+      rest = rest.substring(0, rest.length - 1);
+    }
+    if (rest.isEmpty || rest == '.') return defaultDownloadRoot;
+    return '$dev:$rest';
+  }
+
+  /// Returns a human-readable error for an invalid download folder, or null.
+  static String? validateDownloadRoot(String raw) {
+    final p = raw.trim();
+    if (p.isEmpty) return 'Enter a folder path';
+    if (p.startsWith('/') || p.startsWith('\\')) {
+      final norm = p.replaceAll('\\', '/');
+      if (norm.replaceAll('/', '').trim().isEmpty) {
+        return 'Choose a folder path';
+      }
+      if (norm.contains('..')) return 'Path cannot contain ..';
+      return null;
+    }
+    final colon = p.indexOf(':');
+    if (colon <= 0) return 'Path must start with a Vita device, e.g. ux0:';
+    final dev = p.substring(0, colon).trim();
+    if (!RegExp(r'^[A-Za-z0-9_]+$').hasMatch(dev)) {
+      return 'Invalid device name (use e.g. ux0:)';
+    }
+    var rest = p.substring(colon + 1).replaceAll('\\', '/').trim();
+    if (rest.isEmpty || rest.replaceAll('/', '').isEmpty) {
+      return 'Choose a subfolder inside $dev:';
+    }
+    if (rest.contains('..')) return 'Path cannot contain ..';
+    return null;
   }
 
   /// Create the folders and read the manifest. Safe to call more than once,
@@ -86,18 +163,69 @@ class DownloadManager extends ChangeNotifier {
   void prepare() {
     if (ready) return;
     try {
-      Directory(downloadDir).createSync(recursive: true);
+      // The manifest always lives under app data, even when books are saved
+      // to a user-chosen folder such as ux0:music/Audiobooks.
+      Directory('$dataRoot/downloads').createSync(recursive: true);
       Directory(coverDir).createSync(recursive: true);
+      try {
+        Directory(_downloadRoot).createSync(recursive: true);
+      } catch (e) {
+        final fallback = '$dataRoot/downloads';
+        if (_downloadRoot == fallback) rethrow;
+        BootLog.error(
+          'downloads: cannot create $_downloadRoot; using $fallback',
+          e,
+        );
+        _downloadRoot = fallback;
+        final store = prefs;
+        if (store != null) {
+          unawaited(store.setString(downloadRootPref, fallback));
+        }
+        Directory(fallback).createSync(recursive: true);
+      }
       _loadManifest();
       ready = true;
       initError = null;
       BootLog.write(
-        'downloads: ready at $downloadDir (${entries.length} entries)',
+        'downloads: ready at $_downloadRoot (${entries.length} entries)',
       );
     } catch (e) {
       initError = '$e';
       BootLog.error('downloads: prepare', e);
     }
+  }
+
+  /// Change the folder new downloads are saved to. Existing files keep their
+  /// current paths until [moveDownloads] is called.
+  bool setDownloadRoot(String raw) {
+    final err = validateDownloadRoot(raw);
+    if (err != null) {
+      statusMessage = err;
+      _emit(force: true);
+      return false;
+    }
+    final normalized = normalizeDownloadRoot(raw);
+    if (normalized == _downloadRoot) {
+      statusMessage = 'Downloads already save to $normalized';
+      _emit(force: true);
+      return true;
+    }
+    try {
+      Directory(normalized).createSync(recursive: true);
+    } catch (e) {
+      statusMessage = 'Cannot create $normalized: $e';
+      _emit(force: true);
+      return false;
+    }
+    _downloadRoot = normalized;
+    final store = prefs;
+    if (store != null) {
+      unawaited(store.setString(downloadRootPref, normalized));
+    }
+    statusMessage = 'New downloads will save to $normalized';
+    BootLog.write('downloads: download folder set to $normalized');
+    _emit(force: true);
+    return true;
   }
 
   String get caPath => '$dataRoot/ca.pem';
@@ -106,9 +234,8 @@ class DownloadManager extends ChangeNotifier {
       .where((e) => e.completed)
       .fold<int>(0, (sum, e) => sum + e.downloadedBytes);
 
-  int completedCount(AbsBook book) => entries
-      .where((e) => e.itemId == book.id && e.completed)
-      .length;
+  int completedCount(AbsBook book) =>
+      entries.where((e) => e.itemId == book.id && e.completed).length;
 
   bool isDownloaded(AbsBook book) {
     if (book.tracks.isNotEmpty) {
@@ -139,7 +266,8 @@ class DownloadManager extends ChangeNotifier {
   /// Completed tracks for [itemId], ordered for playback.
   List<DownloadEntry> downloadedTracks(String itemId) {
     final list = entries
-        .where((e) => e.itemId == itemId && e.completed && File(e.path).existsSync())
+        .where((e) =>
+            e.itemId == itemId && e.completed && File(e.path).existsSync())
         .toList()
       ..sort((a, b) => a.trackIndex.compareTo(b.trackIndex));
     return list;
@@ -183,7 +311,8 @@ class DownloadManager extends ChangeNotifier {
 
   void _emit({bool force = false}) {
     final now = DateTime.now();
-    if (force || now.difference(_lastNotify) > const Duration(milliseconds: 250)) {
+    if (force ||
+        now.difference(_lastNotify) > const Duration(milliseconds: 250)) {
       _lastNotify = now;
       notifyListeners();
     }
@@ -193,6 +322,34 @@ class DownloadManager extends ChangeNotifier {
     var out = s.replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_');
     if (out.isEmpty) out = 'file';
     return out.length > 80 ? out.substring(0, 80) : out;
+  }
+
+  /// Human-readable per-book subfolder: sanitized title plus a short item id
+  /// suffix so two books with the same title cannot collide.
+  String _folderNameFor(String title, String itemId) {
+    var base = title
+        .replaceAll(RegExp(r'[\\/:*?"<>|]'), ' ')
+        .replaceAll(RegExp(r'[\x00-\x1F]'), ' ')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    base = base.replaceAll(RegExp(r'[. ]+$'), '');
+    if (base.isEmpty) base = 'Book';
+    if (base.length > 64) base = base.substring(0, 64).trim();
+    final idPart = _safe(itemId);
+    final suffix = idPart.length > 8 ? idPart.substring(0, 8) : idPart;
+    return suffix.isEmpty ? base : '$base [$suffix]';
+  }
+
+  void _deleteEmptyDir(String path) {
+    if (path == _downloadRoot ||
+        path == '$dataRoot/downloads' ||
+        path == dataRoot) {
+      return;
+    }
+    try {
+      final dir = Directory(path);
+      if (dir.existsSync() && dir.listSync().isEmpty) dir.deleteSync();
+    } catch (_) {}
   }
 
   /// Queue every track of [book] that isn't already downloaded.
@@ -208,6 +365,7 @@ class DownloadManager extends ChangeNotifier {
       _emit(force: true);
       return;
     }
+    final folderName = _folderNameFor(book.title, book.id);
     var added = 0;
     for (final track in book.tracks) {
       if (!allowUnsupported && !track.isPlayableOnVita) {
@@ -217,7 +375,10 @@ class DownloadManager extends ChangeNotifier {
       }
       final existing = entryForTrack(book.id, track.index);
       if (existing != null) {
-        if (existing.completed || _queue.contains(existing) || active == existing) {
+        if (existing.folderName.isEmpty) existing.folderName = folderName;
+        if (existing.completed ||
+            _queue.contains(existing) ||
+            active == existing) {
           continue;
         }
         // Reuse a persisted, unfinished entry so its `.part` file and byte
@@ -244,7 +405,7 @@ class DownloadManager extends ChangeNotifier {
         added++;
         continue;
       }
-      final folder = '$downloadDir/${_safe(book.id)}';
+      final folder = '$_downloadRoot/$folderName';
       try {
         Directory(folder).createSync(recursive: true);
       } catch (e) {
@@ -252,14 +413,19 @@ class DownloadManager extends ChangeNotifier {
         _emit(force: true);
         continue;
       }
-      final filename =
-          '${track.index.toString().padLeft(3, '0')}_${_safe(track.ino)}.${track.fileExtension}';
+      final ext = track.fileExtension;
+      var stem = _safe(track.ino);
+      if (stem.toLowerCase().endsWith('.$ext')) {
+        stem = stem.substring(0, stem.length - ext.length - 1);
+      }
+      final filename = '${track.index.toString().padLeft(3, '0')}_$stem.$ext';
       final entry = DownloadEntry(
         itemId: book.id,
         trackIndex: track.index,
         title: track.title,
         filename: filename,
         path: '$folder/$filename',
+        folderName: folderName,
         ino: track.ino,
         totalBytes: track.size,
         duration: track.duration,
@@ -307,7 +473,10 @@ class DownloadManager extends ChangeNotifier {
       if (part.existsSync()) part.deleteSync();
       final done = File(entry.path);
       if (done.existsSync()) done.deleteSync();
+      final sidecar = File('${entry.path}.part.size');
+      if (sidecar.existsSync()) sidecar.deleteSync();
     } catch (_) {}
+    _deleteEmptyDir(File(entry.path).parent.path);
     if (active == entry) active = null;
     statusMessage = 'Removed ${entry.title}';
     _saveManifest();
@@ -317,31 +486,199 @@ class DownloadManager extends ChangeNotifier {
 
   void deleteBook(String itemId) {
     final list = entries.where((e) => e.itemId == itemId).toList();
+    final dirs = <String>{};
     for (final e in list) {
       _queue.remove(e);
       entries.remove(e);
+      dirs.add(File(e.path).parent.path);
       try {
         final f = File(e.path);
         if (f.existsSync()) f.deleteSync();
         final p = File('${e.path}.part');
         if (p.existsSync()) p.deleteSync();
+        final sidecar = File('${e.path}.part.size');
+        if (sidecar.existsSync()) sidecar.deleteSync();
       } catch (_) {}
     }
-    final folder = Directory('$downloadDir/${_safe(itemId)}');
-    if (folder.existsSync()) {
-      try {
-        folder.deleteSync(recursive: true);
-      } catch (_) {}
+    for (final d in dirs) {
+      _deleteEmptyDir(d);
     }
     _saveManifest();
     _emit(force: true);
+  }
+
+  /// Move all tracked files (completed, partial and queued entries) below the
+  /// current [downloadRoot]. Files already in place are left alone. Existing
+  /// files at a destination are never overwritten.
+  Future<String> moveDownloads() async {
+    if (!ready) prepare();
+    if (!ready) return 'Storage unavailable: ${initError ?? 'unknown'}';
+    if (moving) return 'Already moving downloads…';
+    if (entries.isEmpty) {
+      statusMessage = 'No downloads to move';
+      _emit(force: true);
+      return statusMessage!;
+    }
+
+    moving = true;
+    final wasPaused = paused;
+    final hadActive = active != null || _running;
+    if (hadActive) {
+      paused = true;
+      statusMessage = 'Pausing downloads before moving…';
+      _emit(force: true);
+      var waited = 0;
+      while ((active != null || _running) && waited < 150) {
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+        waited++;
+      }
+      if (active != null || _running) {
+        paused = wasPaused;
+        moving = false;
+        statusMessage = 'Could not pause the active download; try again';
+        _emit(force: true);
+        return statusMessage!;
+      }
+    }
+
+    var moved = 0;
+    var skipped = 0;
+    var failed = 0;
+    final errors = <String>[];
+    try {
+      for (final entry in List<DownloadEntry>.of(entries)) {
+        try {
+          final folder = entry.folderName.isNotEmpty
+              ? entry.folderName
+              : _safe(entry.itemId);
+          final base = entry.filename.isNotEmpty
+              ? entry.filename
+              : entry.path.split('/').last;
+          final targetPath = '$_downloadRoot/$folder/$base';
+          if (targetPath == entry.path) {
+            if (entry.folderName.isEmpty) entry.folderName = folder;
+            skipped++;
+            continue;
+          }
+          statusMessage = 'Moving ${entry.title}…';
+          _emit(force: true);
+          final movedAny = await _movePathSet(entry.path, targetPath);
+          final targetExists = File(targetPath).existsSync() ||
+              File('$targetPath.part').existsSync();
+          if (!movedAny && !targetExists) {
+            // A queued/paused entry that has not written to disk yet: just
+            // point it at the new folder so its download starts there.
+            entry.path = targetPath;
+            entry.folderName = folder;
+            moved++;
+            _saveManifest();
+            continue;
+          }
+          if (!targetExists) {
+            // Nothing remained at the destination (e.g. only a .part.size
+            // sidecar was present); keep the entry path updated.
+            entry.path = targetPath;
+            entry.folderName = folder;
+            moved++;
+            _saveManifest();
+            continue;
+          }
+          entry.path = targetPath;
+          entry.folderName = folder;
+          moved++;
+          _saveManifest();
+        } catch (e) {
+          failed++;
+          errors.add('${entry.title}: $e');
+        }
+      }
+    } finally {
+      moving = false;
+      _saveManifest();
+      if (hadActive) {
+        paused = wasPaused;
+        if (!wasPaused) {
+          resume();
+        } else {
+          _emit(force: true);
+        }
+      } else {
+        _emit(force: true);
+      }
+    }
+    if (errors.isNotEmpty) {
+      BootLog.write('downloads: move errors: ${errors.join("; ")}');
+    }
+    final summary =
+        'Move finished: $moved track${moved == 1 ? '' : 's'} now in '
+        '$_downloadRoot${skipped > 0 ? ', $skipped already there' : ''}'
+        '${failed > 0 ? ', $failed failed' : ''}';
+    statusMessage = summary;
+    _emit(force: true);
+    return summary;
+  }
+
+  Future<bool> _movePathSet(String oldPath, String targetPath) async {
+    var movedAny = false;
+    for (final suffix in const ['', '.part', '.part.size']) {
+      final src = File('$oldPath$suffix');
+      final dst = File('$targetPath$suffix');
+      if (!src.existsSync()) continue;
+      if (src.path == dst.path) {
+        movedAny = true;
+        continue;
+      }
+      if (dst.existsSync()) {
+        throw FileSystemException('Destination already exists', dst.path);
+      }
+      await _moveFile(src, dst);
+      movedAny = true;
+    }
+    if (movedAny) _deleteEmptyDir(File(oldPath).parent.path);
+    return movedAny;
+  }
+
+  Future<void> _moveFile(File src, File dst) async {
+    await dst.parent.create(recursive: true);
+    try {
+      await src.rename(dst.path);
+      return;
+    } on FileSystemException {
+      // Cross-device fallback (e.g. ux0: -> uma0:): copy in chunks to a temp
+      // file, verify the size, rename, then remove the source.
+    }
+    final tmp = File('${dst.path}.moving');
+    if (tmp.existsSync()) tmp.deleteSync();
+    final out = await tmp.open(mode: FileMode.write);
+    try {
+      await for (final chunk in src.openRead()) {
+        out.writeFromSync(chunk);
+      }
+      await out.flush();
+    } finally {
+      await out.close();
+    }
+    if (tmp.lengthSync() != src.lengthSync()) {
+      try {
+        tmp.deleteSync();
+      } catch (_) {}
+      throw FileSystemException('Copy size mismatch', src.path);
+    }
+    if (dst.existsSync()) {
+      try {
+        tmp.deleteSync();
+      } catch (_) {}
+      throw FileSystemException('Destination already exists', dst.path);
+    }
+    await tmp.rename(dst.path);
+    await src.delete();
   }
 
   Future<void> _pump() async {
     if (_running) return;
     _running = true;
     try {
-      while (!paused && _queue.isNotEmpty) {
+      while (!paused && !moving && _queue.isNotEmpty) {
         final entry = _queue.first;
         if (entry.completed || !entries.contains(entry)) {
           _queue.removeAt(0);
@@ -485,6 +822,10 @@ class DownloadManager extends ChangeNotifier {
           throw const AbsApiException('Connection ended early; will resume');
         }
         part.renameSync(entry.path);
+        try {
+          final staleSidecar = File('${entry.path}.part.size');
+          if (staleSidecar.existsSync()) staleSidecar.deleteSync();
+        } catch (_) {}
         entry.downloadedBytes = finalSize;
         entry.totalBytes = finalSize;
         entry.completed = true;
@@ -513,7 +854,8 @@ class DownloadManager extends ChangeNotifier {
     }
     if (!entry.completed && !paused && !_cancelCurrent) {
       entry.paused = true;
-      statusMessage = '${entry.title}: ${entry.error ?? "failed"} — press Resume';
+      statusMessage =
+          '${entry.title}: ${entry.error ?? "failed"} — press Resume';
       _saveManifest();
       _emit(force: true);
     }
@@ -631,7 +973,8 @@ class DownloadManager extends ChangeNotifier {
 
   /// Fetch covers for the loaded shelf in the background, in page order, so
   /// scrolling through books shows artwork already on the card.
-  Future<void> prefetchBookCovers(Iterable<AbsBook> books, {int width = 200}) async {
+  Future<void> prefetchBookCovers(Iterable<AbsBook> books,
+      {int width = 200}) async {
     for (final book in books) {
       if (book.id.isEmpty) continue;
       final name = coverCacheName(book, width: width);
@@ -650,7 +993,8 @@ class DownloadManager extends ChangeNotifier {
     while (files.length > 200) {
       try {
         final f = files.removeAt(0);
-        final name = f.uri.pathSegments.isNotEmpty ? f.uri.pathSegments.last : '';
+        final name =
+            f.uri.pathSegments.isNotEmpty ? f.uri.pathSegments.last : '';
         f.deleteSync();
         if (name.isNotEmpty && _imagePaths[name] == f.path) {
           _imagePaths.remove(name);
