@@ -1,8 +1,11 @@
 # Third-party notices and credits
 
-Absorb Vita is an independent, unofficial project. Its own source code is
-licensed under the MIT License (see [LICENSE](LICENSE)). The following
-components and projects are used by, or provided inspiration for, this app.
+Absorb Vita is an independent, unofficial personal hobby project. It is made
+for personal use only, to enjoy the author's own audiobook library on the PS
+Vita through their own Audiobookshelf server. It does not include or
+distribute any books, media, or server content, and is not intended for
+distributing or sharing copyrighted material. The app's own source code is
+licensed separately under the MIT License (see [LICENSE](LICENSE)).
 
 ## flutter-vita
 

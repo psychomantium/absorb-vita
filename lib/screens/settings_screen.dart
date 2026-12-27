@@ -232,7 +232,10 @@ class SettingsScreen extends StatelessWidget {
                       'Downloads stream directly to ux0: and resume after interruption. '
                       'Playback supports MP3, M4A/AAC, WAV and FLAC audio; OGG Vorbis and '
                       'Opus are not supported yet. Playback speed is fixed at 1.0.\n\n'
-                      'Written mostly by DeepSeek. Tested on a PS Vita PCH-2000 Slim.',
+                      'Written mostly by DeepSeek. Tested on a PS Vita PCH-2000 Slim.\n\n'
+                      'Personal hobby project for personal use only, to enjoy my own '
+                      'books on PS Vita via my own Audiobookshelf server. No books or '
+                      'media are included or distributed.',
                       style: TextStyle(
                           fontSize: 12, height: 1.4, color: Color(0xFFB6C2D4)),
                     ),

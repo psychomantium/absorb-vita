@@ -19,6 +19,14 @@ offline, and syncs listening progress back to the server.
 >
 > **Project notes:** Written mostly by **DeepSeek**, with direction, review and
 > testing by the project author. Tested on a **PS Vita PCH-2000 Slim**.
+>
+> **Personal use notice:** This is a personal hobby project, made for personal
+> use only, to enjoy my own audiobook library on my PS Vita through my own
+> Audiobookshelf server. It is not intended for distributing or sharing
+> copyrighted books or other media, and it does not include any books, server
+> content, or DRM circumvention. Use it only with content you own or are
+> authorized to access. The source code itself remains available under the MIT
+> License.
 
 The latest release VPK is attached to
 [GitHub Releases](https://github.com/psychomantium/absorb-vita/releases/latest).
@@ -131,6 +139,13 @@ Two log files matter, and they live in different folders:
    - **Stops after `main: dart started`** — the first frame was never presented.
    - **Stops after `boot: first frame presented`** — a plugin call hung; the next lines name it.
 3. `ux0:data/flutter-vita/stall.txt` and `stall.log` hold the embedder's own stall report when a UI thread goes silent.
+
+## What is in v1.16
+
+- Added a clear personal-use notice to the README, project page, third-party
+  notices, and in-app Settings → About: Absorb Vita is a personal hobby project
+  made for personal use only, to enjoy the author's own books on the PS Vita.
+  It includes/distributes no books or server content.
 
 ## What is in v1.15
 
