@@ -129,6 +129,21 @@
     }
     .step h3 { margin: 0 0 .3rem; font-size: .98rem; }
     .step p { margin: 0; color: var(--muted); font-size: .9rem; }
+    .qr-download {
+      display: flex; align-items: center; gap: 1.4rem; margin-top: 1rem;
+      border: 1px solid var(--border); border-radius: var(--radius);
+      padding: 1.1rem 1.3rem; background: rgba(16, 22, 29, .65);
+    }
+    .qr-download img {
+      width: 196px; height: 196px; flex: 0 0 auto;
+      border-radius: 10px; border: 1px solid #24303f; background: #f3f4f6;
+      image-rendering: pixelated;
+    }
+    .qr-download h3 { margin: 0 0 .35rem; font-size: 1rem; color: var(--mint); }
+    .qr-download p { margin: .25rem 0; color: var(--muted); font-size: .86rem; }
+    @media (max-width: 540px) {
+      .qr-download { flex-direction: column; text-align: center; }
+    }
     code { background: #0a0e13; border: 1px solid #1c2733; border-radius: 6px; padding: .12rem .35rem; font-size: .86em; color: #bfe8ff; }
     pre { background: #0a0e13; border: 1px solid #1c2733; border-radius: 12px; padding: 1rem 1.1rem; overflow-x: auto; font-size: .82rem; line-height: 1.5; color: #bfe8ff; }
     pre code { background: transparent; border: 0; padding: 0; font-size: inherit; color: inherit; }
@@ -393,6 +408,19 @@
             <h3>Sign in and listen</h3>
             <p>Launch Absorb Vita, enter your Audiobookshelf URL and sign-in details, then browse or search for a book.</p>
           </article>
+        </div>
+        <div class="qr-download">
+          <img src="assets/vpk-qr.png" alt="QR code to download the latest Absorb Vita VPK" width="196" height="196">
+          <div>
+            <h3>Scan to download the latest VPK</h3>
+            <p>Point your phone camera at the QR code to download
+              <code>absorb_vita.vpk</code> from the latest GitHub Release, then copy it
+              to your Vita’s memory card (VitaShell FTP or USB).</p>
+            <p><strong>On the Vita itself:</strong> the stock PS Vita camera and browser
+              cannot scan QR codes — open this page in the Vita browser and use the
+              Download button, or type the link below.</p>
+            <p><a href="https://github.com/psychomantium/absorb-vita/releases/latest/download/absorb_vita.vpk">Direct latest-VPK download link</a></p>
+          </div>
         </div>
         <div class="notice">
           <strong>Data &amp; updates:</strong> app data lives in <code>ux0:data/ABSOR0001/</code> (login, downloads, cover cache). Installing a newer VPK with the same title ID keeps your data. New downloads default to <code>ux0:music/Audiobooks</code>; change the folder or move existing downloads from <strong>Settings → Download folder</strong>.
