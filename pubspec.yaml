@@ -35,7 +35,6 @@ dependencies:
   screen_vita:
     path: plugins/screen_vita
   flutter_vita: ^0.1.1
-
 dev_dependencies:
   flutter_test:
     sdk: flutter

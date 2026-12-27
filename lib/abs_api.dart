@@ -99,10 +99,9 @@ class AbsApi {
   }) async {
     baseUrl = _normalizeUrl(url);
     token = newToken;
-    refreshToken =
-        (newRefreshToken == null || newRefreshToken.isEmpty)
-            ? null
-            : newRefreshToken;
+    refreshToken = (newRefreshToken == null || newRefreshToken.isEmpty)
+        ? null
+        : newRefreshToken;
     username = user;
     password = pass;
     await prefs.setString(_kBaseUrl, baseUrl);
@@ -164,8 +163,7 @@ class AbsApi {
       basePath = basePath.substring(0, basePath.length - 1);
     }
     final rel = path.startsWith('/') ? path : '/$path';
-    final resolved =
-        base.replace(path: '$basePath$rel', queryParameters: null);
+    final resolved = base.replace(path: '$basePath$rel', queryParameters: null);
     final params = <String, String>{...?query};
     if (token != null && token!.isNotEmpty) {
       params.putIfAbsent('token', () => token!);
@@ -264,8 +262,7 @@ class AbsApi {
     }
     if (status < 200 || status >= 300) {
       final lower = payload.toLowerCase();
-      final looksHtml =
-          lower.contains('<!doctype') || lower.contains('<html');
+      final looksHtml = lower.contains('<!doctype') || lower.contains('<html');
       final detail = looksHtml
           ? 'not an Audiobookshelf API response — check the server URL'
           : _short(payload);
@@ -352,8 +349,7 @@ class AbsApi {
   ) {
     final rawUser = data['user'];
     final user = rawUser is Map<String, dynamic> ? rawUser : null;
-    String? read(Object? v) =>
-        (v is String && v.isNotEmpty) ? v : null;
+    String? read(Object? v) => (v is String && v.isNotEmpty) ? v : null;
     return (
       access: read(user?['accessToken']) ??
           read(data['accessToken']) ??
@@ -393,17 +389,20 @@ class AbsApi {
   }
 
   /// Verify a stored API token (or log in with one entered by the user).
-  Future<Map<String, dynamic>> loginWithToken(String url, String apiToken) async {
+  Future<Map<String, dynamic>> loginWithToken(
+      String url, String apiToken) async {
     baseUrl = _normalizeUrl(url);
     token = apiToken.trim();
-    final data = await _json('POST', '/api/authorize', timeout: const Duration(seconds: 12));
+    final data = await _json('POST', '/api/authorize',
+        timeout: const Duration(seconds: 12));
     await saveSession(url: baseUrl, newToken: token!);
     return data;
   }
 
   /// True when the saved token still works. Throws on network/auth failure.
   Future<bool> authorize() async {
-    final data = await _json('POST', '/api/authorize', timeout: const Duration(seconds: 12));
+    final data = await _json('POST', '/api/authorize',
+        timeout: const Duration(seconds: 12));
     return data['user'] != null;
   }
 
@@ -436,10 +435,8 @@ class AbsApi {
       },
     );
     final list = (data['results'] as List<dynamic>?) ?? const [];
-    final books = list
-        .whereType<Map<String, dynamic>>()
-        .map(AbsBook.fromJson)
-        .toList();
+    final books =
+        list.whereType<Map<String, dynamic>>().map(AbsBook.fromJson).toList();
     final total = (data['total'] as num?)?.toInt() ?? books.length;
     return (books: books, total: total);
   }
@@ -484,10 +481,8 @@ class AbsApi {
     final raw = (data['results'] as List<dynamic>?) ??
         (data['series'] as List<dynamic>?) ??
         const [];
-    final series = raw
-        .whereType<Map<String, dynamic>>()
-        .map(AbsSeries.fromJson)
-        .toList();
+    final series =
+        raw.whereType<Map<String, dynamic>>().map(AbsSeries.fromJson).toList();
     final total = (data['total'] as num?)?.toInt() ?? series.length;
     return (series: series, total: total);
   }
@@ -514,10 +509,8 @@ class AbsApi {
     final raw = (data['results'] as List<dynamic>?) ??
         (data['authors'] as List<dynamic>?) ??
         const [];
-    final authors = raw
-        .whereType<Map<String, dynamic>>()
-        .map(AbsAuthor.fromJson)
-        .toList();
+    final authors =
+        raw.whereType<Map<String, dynamic>>().map(AbsAuthor.fromJson).toList();
     final total = (data['total'] as num?)?.toInt() ?? authors.length;
     return (authors: authors, total: total);
   }
@@ -583,7 +576,8 @@ class AbsApi {
         }
       }
       if (out.isNotEmpty) {
-        out.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+        out.sort(
+            (a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
         return out;
       }
     } catch (_) {}
@@ -594,8 +588,8 @@ class AbsApi {
         query: {'include': 'filterdata'},
       );
       final fd = data['filterdata'];
-      final raw = (fd is Map ? (fd['narrators'] as List<dynamic>?) : null) ??
-          const [];
+      final raw =
+          (fd is Map ? (fd['narrators'] as List<dynamic>?) : null) ?? const [];
       final names = raw
           .whereType<String>()
           .where((s) => s.isNotEmpty)
@@ -711,17 +705,21 @@ class AbsApi {
   }
 
   String fileUrl(String itemId, AbsTrack track) =>
-      _uri('/api/items/$itemId/file/${track.ino}').toString();
+      libraryFileUrl(itemId, track.ino);
 
-  /// Opens a streaming GET for one audio file. Supports resuming from
-  /// [rangeStart] via the HTTP Range header (Audiobookshelf/Express handles it).
-  Future<HttpClientResponse> openFileStream(
+  /// URL for any Audiobookshelf library file (audio track or ebook file).
+  String libraryFileUrl(String itemId, String ino) =>
+      _uri('/api/items/$itemId/file/$ino').toString();
+
+  /// Opens a streaming GET for a library file (audio or ebook). Supports
+  /// resuming from [rangeStart] via the HTTP Range header.
+  Future<HttpClientResponse> openLibraryFile(
     String itemId,
-    AbsTrack track, {
+    String ino, {
     int? rangeStart,
     Duration timeout = const Duration(seconds: 30),
   }) async {
-    final uri = Uri.parse(fileUrl(itemId, track));
+    final uri = Uri.parse(libraryFileUrl(itemId, ino));
     final req = await _client.openUrl('GET', uri);
     req.headers.set('Accept', '*/*');
     if (rangeStart != null && rangeStart > 0) {
@@ -732,6 +730,17 @@ class AbsApi {
       throw const AbsApiException('Download connection timed out');
     });
   }
+
+  /// Opens a streaming GET for one audio file. Supports resuming from
+  /// [rangeStart] via the HTTP Range header (Audiobookshelf/Express handles it).
+  Future<HttpClientResponse> openFileStream(
+    String itemId,
+    AbsTrack track, {
+    int? rangeStart,
+    Duration timeout = const Duration(seconds: 30),
+  }) =>
+      openLibraryFile(itemId, track.ino,
+          rangeStart: rangeStart, timeout: timeout);
 
   void close() => _client.close(force: true);
 }

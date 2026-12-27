@@ -231,9 +231,15 @@ class SettingsScreen extends StatelessWidget {
                     const Text(
                       'An Audiobookshelf client built for the PS Vita using flutter-vita.\n\n'
                       'Downloads stream directly to ux0: and resume after interruption. '
-                      'Playback supports MP3, M4A/AAC, WAV and FLAC audio; OGG Vorbis and '
-                      'Opus are not supported yet. Playback speed is fixed at 1.0.\n\n'
+                      'Playback supports MP3, M4A/AAC, WAV, FLAC and OGG Vorbis audio; OGG '
+                      'Opus is not supported yet. Playback speed is fixed at 1.0.\n\n'
+                      'CBZ/ZIP manga and EPUB books open in the offline reader: swipe pages '
+                      '(or D-pad / L / R), switch Horizontal/Vertical in the toolbar, and '
+                      'toggle RTL for manga.\n\n'
                       'Written mostly by DeepSeek. Tested on a PS Vita PCH-2000 Slim.\n\n'
+                      'Based on the Absorb app by pounat (https://github.com/pounat/absorb) '
+                      'for its UX and feature set; independent native PS Vita implementation, '
+                      'no Absorb code or assets included.\n\n'
                       'Personal hobby project for personal use only, to enjoy my own '
                       'books on PS Vita via my own Audiobookshelf server. No books or '
                       'media are included or distributed.',
@@ -250,8 +256,9 @@ class SettingsScreen extends StatelessWidget {
                     const Text(
                       'Buttons: D-pad / left stick moves focus, ✕ activates, ○ goes back.\n'
                       'Library: L/R switch library, △ sort, □ refresh, SELECT downloads, START player.\n'
-                      'Book: START plays/streams, □ downloads or pauses/resumes.\n'
-                      'Player: START play/pause, L/R ±30s, △/□ previous/next chapter, SELECT chapters.',
+                      'Book: START plays/streams, □ downloads or pauses/resumes; for an ebook-only item □ opens the reader.\n'
+                      'Player: START play/pause, L/R ±30s, △/□ previous/next chapter, SELECT chapters.\n'
+                      'Reader: swipe or D-pad / L/R turns pages, △ switches Horizontal/Vertical, □ toggles RTL on comics.',
                       style: TextStyle(fontSize: 12, color: Color(0xFF8E9AAE)),
                     ),
                   ],

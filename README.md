@@ -1,10 +1,14 @@
 # Absorb Vita
 
-An unofficial, open-source Audiobookshelf client for the PlayStation Vita,
-built with [`flutter-vita`](https://github.com/flutter-vita/flutter-vita). It
-signs in to your Audiobookshelf server, browses libraries and covers,
-**downloads audiobooks to `ux0:` with real streaming + resume**, plays them
-offline, and syncs listening progress back to the server.
+Absorb Vita is an unofficial, open-source Audiobookshelf client for the
+PlayStation Vita, based on the [Absorb app](https://github.com/pounat/absorb)
+(its UX and feature set) and built with
+[`flutter-vita`](https://github.com/flutter-vita/flutter-vita). It is an
+independent native Flutter/Vita implementation — no Absorb source code or
+assets are included. It signs in to your Audiobookshelf server, browses
+libraries and covers, **downloads audiobooks to `ux0:` with real streaming +
+resume**, plays them offline, syncs listening progress back to the server, and
+reads CBZ/ZIP manga and EPUB books offline.
 
 [![Latest release](https://img.shields.io/github/v/release/psychomantium/absorb-vita?label=release)](https://github.com/psychomantium/absorb-vita/releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
@@ -12,10 +16,12 @@ offline, and syncs listening progress back to the server.
 
 **Download:** [Latest VPK release](https://github.com/psychomantium/absorb-vita/releases/latest) · **Project page:** [psychomantium.github.io/absorb-vita](https://psychomantium.github.io/absorb-vita/) · **Source:** [psychomantium/absorb-vita](https://github.com/psychomantium/absorb-vita) · **Changelog:** [CHANGELOG.md](CHANGELOG.md) · **Credits:** [NOTICE.md](NOTICE.md)
 
-> Absorb Vita is an independent, unofficial project and is not affiliated with
-> or endorsed by the Absorb project, Audiobookshelf, or Sony Interactive
-> Entertainment. “PlayStation” and “PS Vita” are trademarks of Sony
-> Interactive Entertainment.
+> **Based on:** the [Absorb app](https://github.com/pounat/absorb) for
+> Audiobookshelf (UX/features). Absorb Vita is an independent native PS Vita
+> implementation; no Absorb source code, artwork, or assets are included. It
+> is unofficial and not affiliated with or endorsed by the Absorb project,
+> Audiobookshelf, or Sony Interactive Entertainment. “PlayStation” and “PS
+> Vita” are trademarks of Sony Interactive Entertainment.
 >
 > **Project notes:** Written mostly by **DeepSeek**, with direction, review and
 > testing by the project author. Tested on a **PS Vita PCH-2000 Slim**.
@@ -59,6 +65,7 @@ Optional, only if you want to deploy builds over Wi-Fi with `flutter-vita run`: 
 - **D-pad / left stick** moves focus, **✕** activates, **○** goes back. Front and rear touch work too.
 - **Library**: browse up to 50 items per library, switch library tabs, search by title/author/series, refresh.
 - **Book details**: cover, author, duration, server listening progress, **Download / Resume / Pause / Delete / Play**.
+- **Manga & ebook reader**: CBZ/ZIP image archives and EPUB books open offline after tapping **Read**. Swipe (or use D-pad / L / R) to turn pages, switch **Horizontal** swipe / **Vertical** scroll in the reader toolbar, and toggle **LTR / RTL** (right-to-left) for manga. CBZ pages are sorted naturally (`page2` before `page10`) and read one page at a time straight from the archive so large manga files do not fill RAM. EPUB text is extracted into readable pages with chapters in spine order. Supported: CBZ, ZIP, EPUB; PDF/CBR are not supported yet.
 - **Downloads**: shows every file's progress, size, speed state, error, and pause-all/resume-all. Interrupted downloads resume from the `.part` file with an HTTP `Range` request; no need to start over.
 - **Player**: play/pause, ±30 s skip, chapter list, sync-now. Progress is written to `PATCH /api/me/progress/:id` every 20 s, on pause/seek/stop, and on completion. If the server is unreachable the position is queued locally and flushed on the next successful connection.
 - **Settings**: server status, storage used, download folder (change / move existing downloads), pending progress sync, custom CA toggle, auto-dim, sign out.
@@ -68,6 +75,7 @@ Data is stored under `ux0:data/ABSOR0001/`:
   themselves default to `ux0:music/Audiobooks/<book>/`; change the destination
   and move existing files in **Settings → Download folder**)
 - `downloads/` — legacy default audio folder (used if selected or as fallback)
+- `ebooks/` — offline ebook/comic files (CBZ/ZIP/EPUB) and resumed `.part` downloads
 - `cache/covers/` — cover thumbnails (auto-pruned to 120 files)
 - `cache/libraries.json` — offline library listing
 - `support/shared_preferences.json` — server URL, token, positions
@@ -101,11 +109,13 @@ Two log files matter, and they live in different folders:
 | M4A / MP4 (AAC) | Playable via `sceAvPlayer` |
 | WAV | Playable via the main audio port |
 | FLAC | Playable: software `dr_flac` decoder in the plugin (8–48 kHz, mono/stereo), decoded to PCM |
-| OGG Vorbis / Opus / other | Download is blocked with a clear message; no decoder is bundled yet |
+| OGG Vorbis | Playable after the track finishes downloading: software `stb_vorbis` decoder (8–48 kHz, mono/stereo), decoded to PCM; seeking works |
+| OGG Opus / ALAC / WMA / other | Not supported yet; download is blocked with a clear message |
+| Ebooks / manga | CBZ/ZIP image archives (manga/comics) and EPUB text books open in the offline swipe reader (Horizontal/Vertical, LTR/RTL). PDF and CBR are not supported yet |
 | Playback speed | Fixed at 1.0 (hardware limitation) |
-| Streaming from server | MP3 and FLAC stream progressively from the growing `.part` file. M4A/M4B with the `moov` index at the front (faststart) stream progressively through `sceAvPlayer`; M4B files with the index at the end and WAV auto-download first, then play. Nothing plays directly from a URL (`audioplayers_vita` / `sceAvPlayer` take local files) |
-| Podcasts / ebooks | Not covered by this client; it lists library items and their audio tracks |
-| Not yet ported from Absorb | Collections/playlists, ebook reader, podcast episode views, multi-account, custom headers/proxies. (Series, Authors, Narrators, Continue listening, search, bookmarks and sleep timer are in.) |
+| Streaming from server | MP3 and FLAC stream progressively from the growing `.part` file. M4A/M4B with the `moov` index at the front (faststart) stream progressively through `sceAvPlayer`; M4B files with the index at the end, WAV and OGG Vorbis auto-download first, then play. Nothing plays directly from a URL (`audioplayers_vita` / `sceAvPlayer` take local files) |
+| Podcasts | Not covered by this client; library items and their audio tracks are listed |
+| Not yet ported from Absorb | Collections/playlists, podcast episode views, multi-account, custom headers/proxies, rich EPUB layout/images, PDF/CBR reader. (Series, Authors, Narrators, Continue listening, search, bookmarks, sleep timer, manga/EPUB reader and OGG Vorbis are in.) |
 
 Only one audio player can be active at a time on the Vita (single BGM port).
 
@@ -149,20 +159,18 @@ cover stream has a malformed 0×0 header. Remux audio and chapters only
 Audiobookshelf normally serves a separate cover image anyway.
 
 This only helps MP4-family files with the index at the end. MP3/FLAC already
-stream progressively; WAV still waits for completion; OGG Vorbis/Opus remains
+stream progressively; WAV and OGG Vorbis wait for completion; OGG Opus remains
 unsupported.
 
 ### Adding more codecs
 
 The Vita hardware decoders (`sceAudiodec`) cover MP3, AAC, ATRAC9 and CELP; audio
-inside MP4/M4A goes through `sceAvPlayer`. FLAC is decoded in software by the
-bundled `dr_flac` (pure C, no SIMD requested). Adding OGG Vorbis or Opus would
-mean bundling another software decoder into the plugin and feeding its PCM to
-`sceAudioOut` the same way (`stb_vorbis` for Vorbis, `libopus` for Opus); the
-444 MHz Cortex-A9 makes Vorbis plausible and Opus heavier, and both need
-careful buffering to survive decoding in real time. ALAC/WMA would need a third
-decoder. The other option is converting the library to MP3/M4A/FLAC on the
-Audiobookshelf server.
+inside MP4/M4A goes through `sceAvPlayer`. FLAC and OGG Vorbis are decoded in
+software by the bundled `dr_flac` and `stb_vorbis` decoders (pure C, no SIMD),
+feeding PCM to `sceAudioOut` through the BGM port. Adding Opus would mean
+bundling `libopus` (heavier on the 444 MHz Cortex-A9); ALAC/WMA would need
+another decoder. The other option is converting the library to
+MP3/M4A/FLAC/OGG Vorbis on the Audiobookshelf server.
 
 ## Networking / HTTPS
 

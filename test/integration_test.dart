@@ -6,8 +6,11 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:absorb_vita/abs_api.dart';
 import 'package:absorb_vita/download_manager.dart';
+import 'package:absorb_vita/ebook_parser.dart';
+import 'package:absorb_vita/ebook_store.dart';
 import 'package:absorb_vita/models.dart';
 import 'package:absorb_vita/prefs.dart';
+import 'package:absorb_vita/zip_reader.dart';
 
 /// A small in-process stand-in for Audiobookshelf's REST API.
 class FakeAudiobookshelf {
@@ -22,6 +25,9 @@ class FakeAudiobookshelf {
   static const itemId = 'aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa';
   static const libId = 'bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb';
   static const ino = 'track1.mp3';
+  static const ebookIno = 'ebook1';
+  static final Uint8List ebookBytes = base64Decode(
+      'UEsDBBQAAAAIAJl0m10mpJUHQwAAAEYAAAAQAAAAY29taWMvcGFnZTEwLnBuZ+sM8HPn5ZLiYmBg4PX0cAliYGBgBGEONgYGBnnRI51gCRfHkIpbyX/OHwjgZ2BpZWxoWdmjyMDAwODp6ueyzimhCQBQSwMEFAAAAAgAmXSbXSaklQdDAAAARgAAAA8AAABjb21pYy9wYWdlMi5wbmfrDPBz5+WS4mJgYOD19HAJYmBgYARhDjYGBgZ50SOdYAkXx5CKW8l/zh8I4GdgaWVsaFnZo8jAwMDg6ernss4poQkAUEsDBBQAAAAIAJl0m10mpJUHQwAAAEYAAAAPAAAAY29taWMvcGFnZTEucG5n6wzwc+flkuJiYGDg9fRwCWJgYGAEYQ42BgYGedEjnWAJF8eQilvJf84fCOBnYGllbGhZ2aPIwMDA4Onq57LOKaEJAFBLAwQUAAAACACZdJtdOZz7BgYAAAAEAAAAFAAAAF9fTUFDT1NYLy5fcGFnZTEucG5nyyrNywYAUEsBAhQDFAAAAAgAmXSbXSaklQdDAAAARgAAABAAAAAAAAAAAAAAAIABAAAAAGNvbWljL3BhZ2UxMC5wbmdQSwECFAMUAAAACACZdJtdJqSVB0MAAABGAAAADwAAAAAAAAAAAAAAgAFxAAAAY29taWMvcGFnZTIucG5nUEsBAhQDFAAAAAgAmXSbXSaklQdDAAAARgAAAA8AAAAAAAAAAAAAAIAB4QAAAGNvbWljL3BhZ2UxLnBuZ1BLAQIUAxQAAAAIAJl0m105nPsGBgAAAAQAAAAUAAAAAAAAAAAAAACAAVEBAABfX01BQ09TWC8uX3BhZ2UxLnBuZ1BLBQYAAAAABAAEAPoAAACJAQAAAAA=');
 
   FakeAudiobookshelf._(this.server, this.audio);
 
@@ -233,6 +239,24 @@ class FakeAudiobookshelf {
       coverRequests++;
       res.headers.contentType = ContentType.parse('image/jpeg');
       res.add([0xFF, 0xD8, 0xFF, 0xD9]);
+      await res.close();
+      return;
+    }
+    if (path == '/api/items/$itemId/file/$ebookIno') {
+      final range = req.headers.value('range');
+      if (range != null) {
+        rangeRequests++;
+        final m = RegExp(r'bytes=(\d+)-').firstMatch(range)!;
+        final start = int.parse(m.group(1)!);
+        res.statusCode = 206;
+        res.headers.set('Content-Range',
+            'bytes $start-${ebookBytes.length - 1}/${ebookBytes.length}');
+        res.headers.contentLength = ebookBytes.length - start;
+        res.add(Uint8List.sublistView(ebookBytes, start));
+      } else {
+        res.headers.contentLength = ebookBytes.length;
+        res.add(ebookBytes);
+      }
       await res.close();
       return;
     }
@@ -540,5 +564,60 @@ void main() {
     expect(File('$newPath.part').readAsBytesSync(), [1, 2, 3, 4]);
     expect(File('$newPath.part.size').readAsStringSync(), '1000');
     expect(File('$path.part').existsSync(), isFalse);
+  });
+
+  test('ebook store downloads/resumes CBZ and parser reads comics and EPUB',
+      () async {
+    await api.login(server.baseUrl, 'tester', 'secret');
+    final raw = server.item;
+    raw['libraryFiles'] = [
+      {
+        'ino': FakeAudiobookshelf.ebookIno,
+        'fileType': 'ebook',
+        'metadata': {'filename': 'comic.cbz', 'ext': '.cbz'},
+      }
+    ];
+    (raw['media'] as Map<String, dynamic>)['ebookFormat'] = 'cbz';
+    final book = AbsBook.fromJson(raw);
+    expect(book.hasEbook, isTrue);
+    expect(book.ebookFormat, 'cbz');
+    expect(book.ebookIno, FakeAudiobookshelf.ebookIno);
+    expect(book.ebookFilename, 'comic.cbz');
+
+    final store = EbookStore(api, sandbox!.path);
+    final path = store.cachePath(book);
+    Directory(File(path).parent.path).createSync(recursive: true);
+    File('$path.part').writeAsBytesSync(
+      FakeAudiobookshelf.ebookBytes.sublist(0, 64),
+    );
+    var lastFraction = 0.0;
+    final got = await store.ensureDownloaded(
+      book,
+      onProgress: (received, total) {
+        if (total != null && total > 0) lastFraction = received / total;
+      },
+    );
+    expect(got, path);
+    expect(store.isDownloaded(book), isTrue);
+    expect(lastFraction, 1.0);
+    expect(File(path).readAsBytesSync(), FakeAudiobookshelf.ebookBytes);
+    expect(server.rangeRequests, greaterThanOrEqualTo(1));
+
+    final zip = ZipReader.open(path);
+    expect(
+      comicPages(zip).map((e) => e.name).toList(),
+      ['comic/page1.png', 'comic/page2.png', 'comic/page10.png'],
+    );
+    zip.close();
+
+    final epub = File('${sandbox!.path}/test.epub');
+    epub.writeAsBytesSync(base64Decode(
+        'UEsDBBQAAAAAAJl0m11vYassFAAAABQAAAAIAAAAbWltZXR5cGVhcHBsaWNhdGlvbi9lcHViK3ppcFBLAwQUAAAACACZdJtd0GuYXXUAAACXAAAAFgAAAE1FVEEtSU5GL2NvbnRhaW5lci54bWxNjTEOAiEQAL9CaA2H9sAlJtZe4gtWXJQI7AZWc/7eWJ3dFJMZN6+1qDf2kal5fZj2eg4uUhPIDXtwnUhSLjg2VOlVimGQh9fn03G52J+PTSbipFXFWwYjH0avgbnkCJKpWcIrD8MQn3DH3VqLtsHZv77dtl9QSwMEFAAAAAgAmXSbXdFT6J+KAAAACgEAABEAAABPRUJQUy9jb250ZW50Lm9wZpXPQQ7CIBAF0KuQ2RqL7RrasxAYZCJQAhNDb2+sGqNx43Z+/ssftfQUxRVrozVrGIcTLLMqxl7MGWeVTCaPjWdFjEmQ02DDCCJU9BoYO0sbxqEHThFEQkfmyFtBDaaUSNYwrVnu8aGnCPIDmr6g6S9Ivse1QhkfdEUvyO3qfan8cZ329rMjX7/eAFBLAwQUAAAACACZdJtdXSP633IAAABaBgAAFAAAAE9FQlBTL3RleHQvY2gxLnhodG1s7dUxCgMxDATAr6hKGeE6i5o0+YYdCxRiI3MILvl9yPkXh5thWVRrYdGbwDRXQbyiqXzAM4BnXbx+BZbkbnmEbpTAlgRDHtqa0yX3caNd29O7UjiFKaFIcX+Di1zB43+9+1ZpsVgsFqfiePE8l4KPTfkBUEsDBBQAAAAIAJl0m12sNKFdMAAAADUAAAAUAAAAT0VCUFMvdGV4dC9jaDIueGh0bWyzySjJzbGzScpPqbSzKbALTk3Oz0tRSM5ILChJLVIoSa0o0bPRL7Cz0Yeo0AcrBwBQSwECFAMUAAAAAACZdJtdb2GrLBQAAAAUAAAACAAAAAAAAAAAAAAAgAEAAAAAbWltZXR5cGVQSwECFAMUAAAACACZdJtd0GuYXXUAAACXAAAAFgAAAAAAAAAAAAAAgAE6AAAATUVUQS1JTkYvY29udGFpbmVyLnhtbFBLAQIUAxQAAAAIAJl0m13RU+ifigAAAAoBAAARAAAAAAAAAAAAAACAAeMAAABPRUJQUy9jb250ZW50Lm9wZlBLAQIUAxQAAAAIAJl0m11dI/rfcgAAAFoGAAAUAAAAAAAAAAAAAACAAZwBAABPRUJQUy90ZXh0L2NoMS54aHRtbFBLAQIUAxQAAAAIAJl0m12sNKFdMAAAADUAAAAUAAAAAAAAAAAAAACAAUACAABPRUJQUy90ZXh0L2NoMi54aHRtbFBLBQYAAAAABQAFAD0BAACiAgAAAAA='));
+    final ez = ZipReader.open(epub.path);
+    final pages = extractEpubPages(ez);
+    ez.close();
+    expect(pages.length, 3);
+    expect(pages.first, contains('Hello & welcome to the book.'));
+    expect(pages.last, contains('Second chapter text.'));
   });
 }

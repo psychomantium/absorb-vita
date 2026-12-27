@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Absorb Vita — Audiobookshelf for PS Vita</title>
-  <meta name="description" content="An unofficial open-source Audiobookshelf client for the PlayStation Vita, built with flutter-vita. Stream, download, and listen to your audiobooks on Vita.">
+  <meta name="description" content="An unofficial open-source Audiobookshelf client for the PlayStation Vita, based on the Absorb app and built with flutter-vita. Stream/download audiobooks, read CBZ manga and EPUB books.">
   <meta property="og:title" content="Absorb Vita">
-  <meta property="og:description" content="An unofficial open-source Audiobookshelf client for the PlayStation Vita, built with flutter-vita.">
+  <meta property="og:description" content="An unofficial open-source Audiobookshelf client for the PlayStation Vita, based on the Absorb app and built with flutter-vita.">
   <meta property="og:type" content="website">
   <meta property="og:image" content="assets/splash.png">
   <link rel="icon" type="image/png" href="assets/icon0.png">
@@ -159,9 +159,11 @@
           <h1>Your audiobook shelf,<br><span>on the Vita.</span></h1>
           <p class="lede">
             Absorb Vita is an unofficial, open-source Audiobookshelf client built
-            for the PlayStation Vita. Sign in to your server, browse your library,
-            stream or download books to the memory card, and keep your listening
-            progress in sync.
+            for the PlayStation Vita, based on the
+            <a href="https://github.com/pounat/absorb">Absorb app</a>’s UX and
+            features. Sign in to your server, browse your library, stream or
+            download audiobooks to the memory card, read CBZ/ZIP manga and EPUB
+            books offline, and keep your listening progress in sync.
           </p>
           <div class="actions">
             <a class="btn primary" href="https://github.com/psychomantium/absorb-vita/releases/latest">
@@ -172,7 +174,8 @@
             </a>
           </div>
           <p class="meta">
-            <strong>License:</strong> MIT · <strong>Latest:</strong> v1.17 ·
+            <strong>License:</strong> MIT · <strong>Latest:</strong> v1.18 ·
+            <strong>Based on:</strong> <a href="https://github.com/pounat/absorb">Absorb app</a> ·
             <strong>Source:</strong> <a href="https://github.com/psychomantium/absorb-vita">psychomantium/absorb-vita</a>
           </p>
           <p class="meta">
@@ -208,7 +211,17 @@
           <article class="card">
             <div class="ico">▶️</div>
             <h3>Progressive streaming</h3>
-            <p>MP3, FLAC, and faststart M4A/M4B files start playing after a small buffer while the rest downloads in the background.</p>
+            <p>MP3, FLAC, and faststart M4A/M4B files start playing after a small buffer while the rest downloads in the background. OGG Vorbis plays after it downloads.</p>
+          </article>
+          <article class="card">
+            <div class="ico">📖</div>
+            <h3>Manga &amp; ebook reader</h3>
+            <p>Read CBZ/ZIP manga and EPUB books offline. Swipe pages (or use D-pad / L / R), switch Horizontal swipe / Vertical scroll, and toggle LTR / RTL for manga.</p>
+          </article>
+          <article class="card">
+            <div class="ico">🎵</div>
+            <h3>More audio formats</h3>
+            <p>Native MP3/AAC/WAV plus software FLAC and <strong>OGG Vorbis</strong> decoders on the Vita, with seeking and duration support.</p>
           </article>
           <article class="card">
             <div class="ico">⬇️</div>
@@ -236,7 +249,8 @@
       <section id="streaming">
         <h2 class="section-title">Make existing M4B/M4A books stream immediately</h2>
         <p class="section-sub">
-          MP3 and FLAC files stream progressively right away. M4A/M4B/MP4 files
+          MP3 and FLAC files stream progressively right away; OGG Vorbis waits
+          for its download to finish. M4A/M4B/MP4 files
           stream immediately only when the MP4 <code>moov</code> index comes before the
           audio <code>mdat</code> (“faststart”). If the index is at the end, the app must
           download the whole track before playing. You can rewrite the container
@@ -312,9 +326,12 @@
           <strong>Project notes:</strong> Written mostly by <strong>DeepSeek</strong>, with direction, review and testing by the project author. Tested on a <strong>PS Vita PCH-2000 Slim</strong>.
         </div>
         <div class="notice">
-          <strong>Credits:</strong> Absorb Vita is built on
-          <a href="https://github.com/flutter-vita/flutter-vita">flutter-vita</a> (zlib) and Flutter (BSD-3-Clause).
-          It is inspired by the <a href="https://github.com/pounat/absorb">Absorb</a> client for Audiobookshelf, but shares no code with it.
+          <strong>Based on the <a href="https://github.com/pounat/absorb">Absorb app</a>:</strong>
+          Absorb Vita follows its UX and feature set as an independent native PS Vita implementation;
+          no Absorb source code or assets are included.
+          <strong>Credits:</strong> built on
+          <a href="https://github.com/flutter-vita/flutter-vita">flutter-vita</a> (zlib) and Flutter (BSD-3-Clause),
+          with <code>dr_flac</code> (public domain/MIT-0) and <code>stb_vorbis</code> (public domain/MIT) for FLAC/OGG Vorbis.
           The app bundles its MIT license and third-party notices in the VPK and shows them under <strong>Settings → About → Licenses &amp; notices</strong>;
           see also <a href="https://github.com/psychomantium/absorb-vita/blob/main/NOTICE.md">NOTICE.md</a>.
         </div>
@@ -332,7 +349,9 @@
         </span>
       </div>
       <p style="margin-top:1rem;">
-        Absorb Vita is an independent, unofficial project and is not affiliated with or
+        Absorb Vita is an independent, unofficial project based on the
+        <a href="https://github.com/pounat/absorb">Absorb app</a>’s UX and features
+        (no Absorb source code or assets are included). It is not affiliated with or
         endorsed by the Absorb project, Audiobookshelf, or Sony Interactive Entertainment.
         “PlayStation” and “PS Vita” are trademarks of Sony Interactive Entertainment.
       </p>

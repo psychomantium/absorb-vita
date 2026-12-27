@@ -38,10 +38,20 @@ licensed separately under the MIT License (see [LICENSE](LICENSE)).
 
 - Project: [pounat/absorb](https://github.com/pounat/absorb)
 - License: GPL-3.0
-- Absorb was used as a feature/UX reference for the audiobook-client
-  experience. No Absorb source code, artwork, or other copyrighted assets are
-  included in this repository. Absorb Vita is not a fork of Absorb and is not
-  affiliated with or endorsed by the Absorb project.
+- Absorb Vita is **based on the Absorb app**: its UX, screens and feature set
+  are the reference for this PlayStation Vita client. Absorb Vita is an
+  independent native Flutter/Vita implementation; **no Absorb source code,
+  artwork, or other copyrighted assets are included** in this repository. It
+  is not a fork of Absorb and is not affiliated with or endorsed by the Absorb
+  project.
+
+## stb_vorbis
+
+- Project: [nothings/stb](https://github.com/nothings/stb)
+- License: public domain (Unlicense) or MIT, at your choice.
+- File: `plugins/audioplayers_vita/vita/stb_vorbis.c`
+- Copyright 2017 Sean Barrett. The license statement is retained at the end of
+  that file. Used as the software OGG Vorbis decoder in `audioplayers_vita`.
 
 ## dr_flac
 

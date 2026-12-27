@@ -83,6 +83,7 @@ class AbsTrack {
     if (lower.contains('wav')) return 'wav';
     if (lower.contains('flac')) return 'flac';
     if (lower.contains('opus')) return 'opus';
+    if (lower.contains('vorbis')) return 'ogg';
     if (lower.contains('ogg')) return 'ogg';
     final fromPath = contentUrl.split('.').last.toLowerCase();
     if (fromPath.length <= 5 && fromPath.isNotEmpty) return fromPath;
@@ -93,16 +94,18 @@ class AbsTrack {
   /// decode this track.
   ///
   /// `audioplayers_vita` plays MP3 (sceAudiodec), WAV (main audio port),
-  /// AAC inside an MP4/M4A box (sceAvPlayer) and FLAC (software dr_flac
-  /// decoder in the plugin). Everything else is shown as unsupported so the
-  /// user gets a clear error instead of silence.
+  /// AAC inside an MP4/M4A box (sceAvPlayer), FLAC (software dr_flac
+  /// decoder) and OGG Vorbis (software stb_vorbis decoder). Everything else
+  /// is shown as unsupported so the user gets a clear error instead of
+  /// silence.
   bool get isPlayableOnVita {
     final ext = fileExtension.toLowerCase();
     return ext == 'mp3' ||
         ext == 'm4a' ||
         ext == 'mp4' ||
         ext == 'wav' ||
-        ext == 'flac';
+        ext == 'flac' ||
+        ext == 'ogg';
   }
 }
 
@@ -172,6 +175,15 @@ class AbsBook {
   final List<String> genres;
   final List<String> tags;
 
+  /// Ebook/comic attachment (Audiobookshelf `libraryFiles` entry with
+  /// `fileType: "ebook"`), when the item has one: `cbz`, `epub`, `pdf`, ...
+  final String ebookFormat;
+  final String ebookIno;
+  final String ebookFilename;
+
+  bool get hasEbook =>
+      ebookFormat.isNotEmpty || ebookIno.isNotEmpty || ebookFilename.isNotEmpty;
+
   const AbsBook({
     required this.id,
     required this.libraryId,
@@ -192,6 +204,9 @@ class AbsBook {
     this.publishedYear = '',
     this.genres = const [],
     this.tags = const [],
+    this.ebookFormat = '',
+    this.ebookIno = '',
+    this.ebookFilename = '',
   });
 
   static List<String> _names(Object? raw) {
@@ -238,6 +253,37 @@ class AbsBook {
     final published = metadata['publishedYear'];
     final publisher = metadata['publisher'];
 
+    var ebookFormat = (media['ebookFormat'] as String?) ?? '';
+    var ebookIno = '';
+    var ebookFilename = '';
+    void takeEbookFile(Object? raw) {
+      if (raw is! Map) return;
+      final ino = raw['ino'];
+      final meta = raw['metadata'];
+      if (ino is String && ino.isNotEmpty) ebookIno = ino;
+      if (meta is Map) {
+        final fn = meta['filename'] ?? meta['relPath'];
+        if (fn is String && fn.isNotEmpty) ebookFilename = fn;
+        final ext = meta['ext'];
+        if (ebookFormat.isEmpty && ext is String && ext.isNotEmpty) {
+          ebookFormat = ext.startsWith('.') ? ext.substring(1) : ext;
+        }
+      }
+    }
+
+    final rawLibraryFiles =
+        (json['libraryFiles'] as List<dynamic>?) ?? const <dynamic>[];
+    for (final raw in rawLibraryFiles) {
+      if (raw is Map && raw['fileType'] == 'ebook') {
+        takeEbookFile(raw);
+        break;
+      }
+    }
+    if (ebookIno.isEmpty) takeEbookFile(media['ebookFile']);
+    if (ebookFormat.isEmpty && ebookFilename.contains('.')) {
+      ebookFormat = ebookFilename.split('.').last.toLowerCase();
+    }
+
     return AbsBook(
       id: (json['id'] as String?) ?? '',
       libraryId: (json['libraryId'] as String?) ?? '',
@@ -266,6 +312,9 @@ class AbsBook {
       publishedYear: published == null ? '' : '$published',
       genres: _names(metadata['genres']),
       tags: _names(metadata['tags']),
+      ebookFormat: ebookFormat,
+      ebookIno: ebookIno,
+      ebookFilename: ebookFilename,
     );
   }
 

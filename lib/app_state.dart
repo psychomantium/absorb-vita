@@ -8,6 +8,7 @@ import 'abs_api.dart';
 import 'bookmarks.dart';
 import 'boot_log.dart';
 import 'download_manager.dart';
+import 'ebook_store.dart';
 import 'models.dart';
 import 'player.dart';
 import 'prefs.dart';
@@ -70,6 +71,7 @@ class AbsAppState extends ChangeNotifier {
   late final PrefsStore prefs;
   late final AbsApi api;
   late final DownloadManager downloads;
+  late final EbookStore ebooks;
   late final PendingProgress pending;
   late final VitaPlayer player;
   late final ScreenDimController screenDim;
@@ -81,6 +83,7 @@ class AbsAppState extends ChangeNotifier {
   bool online = false;
   String? message;
   String? authError;
+
   /// Set when start-up could not finish; the UI shows it instead of failing
   /// silently.
   String? fatalError;
@@ -126,6 +129,7 @@ class AbsAppState extends ChangeNotifier {
       api = AbsApi(prefs);
       downloads = DownloadManager(api, dataRootOverride: root, prefs: prefs);
       downloads.prepare();
+      ebooks = EbookStore(api, root);
       pending = PendingProgress(prefs);
       player = VitaPlayer(api, downloads, pending, prefs);
       screenDim = ScreenDimController(prefs);
@@ -215,8 +219,9 @@ class AbsAppState extends ChangeNotifier {
     }
   }
 
-  AbsLibrary? get currentLibrary =>
-      libraries.isEmpty ? null : libraries[selectedLibrary.clamp(0, libraries.length - 1)];
+  AbsLibrary? get currentLibrary => libraries.isEmpty
+      ? null
+      : libraries[selectedLibrary.clamp(0, libraries.length - 1)];
 
   bool get hasMore {
     final lib = currentLibrary;
@@ -426,12 +431,10 @@ class AbsAppState extends ChangeNotifier {
         filter: _encodedProgressFilter('in-progress'),
       );
       if (gen != _continueGeneration) return;
-      final list = res.books
-          .where((b) {
-            final p = b.progress;
-            return p != null && !p.isFinished && p.progress > 0;
-          })
-          .toList()
+      final list = res.books.where((b) {
+        final p = b.progress;
+        return p != null && !p.isFinished && p.progress > 0;
+      }).toList()
         ..sort((a, b) => (b.progress?.lastUpdate ?? 0)
             .compareTo(a.progress?.lastUpdate ?? 0));
       continueBooks = list.take(15).toList();
@@ -496,11 +499,13 @@ class AbsAppState extends ChangeNotifier {
     if (_libraryCachePath == null) return;
     try {
       final payload = {
-        'libraries': libraries.map((l) => {
-              'id': l.id,
-              'name': l.name,
-              'mediaType': l.mediaType,
-            }).toList(),
+        'libraries': libraries
+            .map((l) => {
+                  'id': l.id,
+                  'name': l.name,
+                  'mediaType': l.mediaType,
+                })
+            .toList(),
         'items': _items.map(
           (k, v) => MapEntry(k, v.map(_cacheBook).toList()),
         ),
@@ -528,17 +533,21 @@ class AbsAppState extends ChangeNotifier {
         'genres': b.genres,
         'tags': b.tags,
         'mediaType': b.mediaType,
+        'ebookFormat': b.ebookFormat,
+        'ebookIno': b.ebookIno,
+        'ebookFilename': b.ebookFilename,
         'duration': b.duration,
         'addedAt': b.addedAt,
         'updatedAt': b.updatedAt,
-        if (b.progress != null) 'progress': {
-          'id': b.progress!.id,
-          'currentTime': b.progress!.currentTime,
-          'duration': b.progress!.duration,
-          'progress': b.progress!.progress,
-          'isFinished': b.progress!.isFinished,
-          'lastUpdate': b.progress!.lastUpdate,
-        },
+        if (b.progress != null)
+          'progress': {
+            'id': b.progress!.id,
+            'currentTime': b.progress!.currentTime,
+            'duration': b.progress!.duration,
+            'progress': b.progress!.progress,
+            'isFinished': b.progress!.isFinished,
+            'lastUpdate': b.progress!.lastUpdate,
+          },
       };
 
   void _loadCachedLibraries() {
@@ -561,6 +570,7 @@ class AbsAppState extends ChangeNotifier {
             'media': {
               'type': m['mediaType'],
               'duration': m['duration'],
+              'ebookFormat': m['ebookFormat'],
               'metadata': {
                 'title': m['title'],
                 'subtitle': m['subtitle'],
@@ -574,6 +584,17 @@ class AbsAppState extends ChangeNotifier {
                 'tags': m['tags'],
               },
             },
+            if (m['ebookIno'] is String && (m['ebookIno'] as String).isNotEmpty)
+              'libraryFiles': [
+                {
+                  'ino': m['ebookIno'],
+                  'fileType': 'ebook',
+                  'metadata': {
+                    'filename': m['ebookFilename'] ?? '',
+                    'ext': m['ebookFormat'] ?? '',
+                  },
+                }
+              ],
             'mediaType': m['mediaType'],
             'addedAt': m['addedAt'],
             'updatedAt': m['updatedAt'],

@@ -57,8 +57,15 @@
 #define DR_FLAC_NO_SIMD
 #include "dr_flac.h"
 
+// Ogg Vorbis decoder (public domain / MIT, https://github.com/nothings/stb).
+// Unlike FLAC the hardware cannot decode Vorbis, so it is also decoded in
+// software to PCM and sent to the same BGM output port. OGG files are played
+// after download completes (the push API would be needed for progressive
+// playback before EOF; the app waits for the file instead).
+#include "stb_vorbis.c"
+
 enum { kPlayers = 8, kRate = 48000, kGrain = 768 };  // 16 ms a grain
-enum { kNone, kPcm, kAv, kMp3, kFlac };
+enum { kNone, kPcm, kAv, kMp3, kFlac, kOgg };
 enum { kIdle, kPrepared, kPlaying, kPaused, kCompleted };
 enum { kCmdNone, kCmdPlay, kCmdPause, kCmdStop, kCmdSeek, kCmdRelease, kCmdQuit };
 enum { kRelease, kLoop, kStopMode };
@@ -113,6 +120,12 @@ typedef struct Player {
   drflac_uint64 flac_total;
   volatile drflac_uint64 flac_pos_frames;
   int flac_streaming;
+  // ogg vorbis (software decode -> PCM on the BGM port)
+  stb_vorbis* ogg;
+  SceUInt32 ogg_rate;
+  SceUInt32 ogg_ch;
+  stb_vorbis_int64 ogg_total;
+  volatile stb_vorbis_int64 ogg_pos_frames;
   // all
   volatile float volume, balance;
   volatile int gain_dirty;
@@ -784,6 +797,95 @@ static void flac_grain(Player* p) {
   p->flac_pos_frames += got;
 }
 
+// ---- OGG VORBIS -------------------------------------------------------------
+//
+// Software decode through stb_vorbis into the same BGM port as FLAC. The
+// app finishes downloading .ogg tracks before calling the player, so this
+// opens the completed file by name and supports frame-accurate seeking.
+
+static int ogg_open(Player* p, const char* path, const char** why) {
+  int err = 0;
+  p->ogg = stb_vorbis_open_filename(path, &err, NULL);
+  if (p->ogg == NULL) {
+    if (err == VORBIS_file_open_failure) *why = "cannot open OGG file";
+    else if (err == VORBIS_outofmem) *why = "out of memory opening OGG";
+    else *why = "not an Ogg Vorbis stream";
+    return -1;
+  }
+  const stb_vorbis_info info = stb_vorbis_get_info(p->ogg);
+  p->ogg_rate = info.sample_rate;
+  p->ogg_ch = (SceUInt32)info.channels;
+  p->ogg_total = stb_vorbis_stream_length_in_samples64(p->ogg);
+  p->ogg_pos_frames = 0;
+  if (p->ogg_ch < 1 || p->ogg_ch > 2) {
+    *why = "OGG Vorbis with more than 2 channels";
+    return -1;
+  }
+  if (p->ogg_rate < 8000 || p->ogg_rate > 48000) {
+    *why = "OGG Vorbis sample rate outside 8-48 kHz";
+    return -1;
+  }
+  fvita_log("audioplayers", "%s: ogg vorbis %u Hz %u ch, %lld frames", p->id,
+            (unsigned)p->ogg_rate, (unsigned)p->ogg_ch, (long long)p->ogg_total);
+  return 0;
+}
+
+static void ogg_close(Player* p) {
+  if (p->ogg != NULL) {
+    stb_vorbis_close(p->ogg);
+    p->ogg = NULL;
+  }
+  p->ogg_pos_frames = 0;
+}
+
+static void ogg_seek_ms(Player* p, uint32_t ms) {
+  if (p->ogg == NULL || p->ogg_rate == 0) return;
+  stb_vorbis_int64 target =
+      (stb_vorbis_int64)ms * (stb_vorbis_int64)p->ogg_rate / 1000;
+  if (p->ogg_total > 0 && target > p->ogg_total) target = p->ogg_total;
+  if (target < 0) target = 0;
+  if (stb_vorbis_seek(p->ogg, (unsigned int)target)) {
+    p->ogg_pos_frames = target;
+  }
+}
+
+static void ogg_grain(Player* p) {
+  if (p->ogg == NULL) {
+    finished(p);
+    return;
+  }
+  const SceUInt32 grain = 1024;
+  if (p->port < 0) {
+    p->port = sceAudioOutOpenPort(
+        SCE_AUDIO_OUT_PORT_TYPE_BGM, grain, (int)p->ogg_rate,
+        p->ogg_ch == 1 ? SCE_AUDIO_OUT_MODE_MONO : SCE_AUDIO_OUT_MODE_STEREO);
+    if (p->port < 0) {
+      p->err = p->port;
+      snprintf(p->err_what, sizeof p->err_what, "sceAudioOutOpenPort(BGM ogg)");
+      fvita_log("audioplayers", "%s: %s 0x%08X", p->id, p->err_what, (unsigned)p->port);
+      p->state = kPrepared;
+      return;
+    }
+    p->gain_dirty = 1;
+  }
+  if (p->gain_dirty) apply_gain(p);
+  static int16_t ogg_grains[kPlayers][1024 * 2];
+  int16_t* g = ogg_grains[p - g_players];
+  const int got = stb_vorbis_get_samples_short_interleaved(
+      p->ogg, (int)p->ogg_ch, g, (int)(grain * p->ogg_ch));
+  if (got <= 0) {
+    if (p->cmd != kCmdNone) return;
+    finished(p);
+    return;
+  }
+  if ((SceUInt32)got < grain) {
+    memset(g + (size_t)got * p->ogg_ch, 0,
+           (size_t)(grain - (SceUInt32)got) * p->ogg_ch * sizeof(int16_t));
+  }
+  sceAudioOutOutput(p->port, g);
+  p->ogg_pos_frames += got;
+}
+
 // The window holds at least `need` bytes from p->mp3_at, or what the file
 // has left. Returns the bytes available.
 static size_t mp3_fill(Player* p, size_t need) {
@@ -1044,6 +1146,10 @@ static void do_cmd(Player* p) {
         flac_seek_ms(p, 0);
         p->flac_pos_frames = 0;
       }
+      if (p->kind == kOgg) {
+        ogg_seek_ms(p, 0);
+        p->ogg_pos_frames = 0;
+      }
       p->pos = 0;
       p->av_pos_ms = 0;
       if (p->kind != kNone) p->state = kPrepared;
@@ -1059,6 +1165,8 @@ static void do_cmd(Player* p) {
         mp3_seek_ms(p, (uint32_t)(arg < 0 ? 0 : arg));
       } else if (p->kind == kFlac) {
         flac_seek_ms(p, (uint32_t)(arg < 0 ? 0 : arg));
+      } else if (p->kind == kOgg) {
+        ogg_seek_ms(p, (uint32_t)(arg < 0 ? 0 : arg));
       }
       p->ev_seek++;
       break;
@@ -1068,6 +1176,7 @@ static void do_cmd(Player* p) {
       else close_port(p);
       if (p->kind == kMp3) mp3_close(p);
       if (p->kind == kFlac) flac_close(p);
+      if (p->kind == kOgg) ogg_close(p);
       free(p->pcm);
       p->pcm = NULL;
       p->frames = 0;
@@ -1093,6 +1202,7 @@ static int player_thread(SceSize args, void* argp) {
       else if (p->kind == kAv) av_grain(p);
       else if (p->kind == kMp3) mp3_grain(p);
       else if (p->kind == kFlac) flac_grain(p);
+      else if (p->kind == kOgg) ogg_grain(p);
       else p->state = kIdle;
     } else {
       sceKernelDelayThread(4000);
@@ -1135,6 +1245,18 @@ static int is_flac(const char* path, const char* mime, const uint8_t* head, size
   const size_t l = path ? strlen(path) : 0;
   if (l > 5 && strcasecmp(path + l - 5, ".flac") == 0) return 1;
   if (head != NULL && n >= 4 && memcmp(head, "fLaC", 4) == 0) return 1;
+  return 0;
+}
+
+static int is_ogg(const char* path, const char* mime, const uint8_t* head, size_t n) {
+  if (mime && strstr(mime, "opus")) return 0;
+  const size_t l = path ? strlen(path) : 0;
+  if (l > 4 &&
+      (strcasecmp(path + l - 4, ".ogg") == 0 || strcasecmp(path + l - 4, ".oga") == 0)) {
+    return 1;
+  }
+  if (mime && (strstr(mime, "ogg") || strstr(mime, "vorbis"))) return 1;
+  if (head != NULL && n >= 4 && memcmp(head, "OggS", 4) == 0) return 1;
   return 0;
 }
 
@@ -1222,6 +1344,20 @@ static int set_source(Player* p, const char* path, const uint8_t* bytes, size_t 
     const unsigned long long dur =
         p->flac_rate ? p->flac_total * 1000ULL / (unsigned long long)p->flac_rate : 0;
     return fvita_reply_ok(out, cap, "{\"kind\":\"flac\",\"duration_ms\":%llu}", dur);
+  }
+  if (is_ogg(p->path, mime, data, len)) {
+    const char* why = "";
+    const int r = ogg_open(p, p->path, &why);
+    if (r < 0) {
+      ogg_close(p);
+      return fvita_reply_err(out, cap, "source", why, r);
+    }
+    p->kind = kOgg;
+    p->state = kPrepared;
+    p->ev_prepared++;
+    const unsigned long long dur =
+        p->ogg_rate ? (unsigned long long)p->ogg_total * 1000ULL / (unsigned long long)p->ogg_rate : 0;
+    return fvita_reply_ok(out, cap, "{\"kind\":\"ogg\",\"duration_ms\":%llu}", dur);
   }
   p->kind = kAv;
   p->av_dur = mp4_duration_ms(p->path);
@@ -1346,6 +1482,10 @@ static int handle(const char* method, const char* body, size_t len, char* out, s
     if (p->kind == kFlac && p->flac_rate) {
       pos = (unsigned long long)p->flac_pos_frames * 1000ULL / (unsigned long long)p->flac_rate;
       dur = (unsigned long long)p->flac_total * 1000ULL / (unsigned long long)p->flac_rate;
+    }
+    if (p->kind == kOgg && p->ogg_rate) {
+      pos = (unsigned long long)p->ogg_pos_frames * 1000ULL / (unsigned long long)p->ogg_rate;
+      dur = (unsigned long long)p->ogg_total * 1000ULL / (unsigned long long)p->ogg_rate;
     }
     char durs[24];
     if (p->kind == kNone || (p->kind == kAv && dur == 0)) snprintf(durs, sizeof durs, "null");

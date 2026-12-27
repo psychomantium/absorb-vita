@@ -4,6 +4,34 @@ Notable changes and development history for Absorb Vita.
 The README keeps the current usage/install details; older release
 notes and technical background live here.
 
+## What is in v1.18
+
+- **OGG Vorbis playback**: added the `stb_vorbis` software decoder
+  (public domain/MIT) to `plugins/audioplayers_vita`, decoded to PCM on the
+  BGM port like FLAC, with duration and seeking. OGG Vorbis files download
+  fully (or Play-stream downloads then plays) before playback. OGG Opus, ALAC
+  and WMA remain unsupported.
+- **Manga & ebook reader**:
+  - **Books** library items with an ebook attachment (CBZ/ZIP comic archives
+    and EPUB books) now show **Read** in book details and download to
+    `ux0:data/ABSOR0001/ebooks/` with resumable Range downloads.
+  - Pure-Dart ZIP reader (`lib/zip_reader.dart`) reads one page at a time from
+    the archive instead of loading a whole manga volume into RAM; natural page
+    sorting (`page2` before `page10`), skipping `__MACOSX`/AppleDouble entries.
+  - Reader (`lib/screens/ebook_reader_screen.dart`) supports **swipe page
+    turning** in Horizontal or Vertical mode via the toolbar toggle, **LTR /
+    RTL** toggle for manga, and D-pad / L / R page turning (△ toggles
+    Horizontal/Vertical, □ toggles RTL on comics). Page/view preferences are
+    saved per item.
+  - EPUB parsing (`lib/ebook_parser.dart`) reads `container.xml` → OPF
+    manifest/spine, extracts readable text from XHTML in spine order, and
+    paginates it into swipeable pages.
+  - CBZ/EPUB download and parsing covered by integration tests.
+- **Credits:** README, NOTICE, GitHub Page and in-app About now state that
+  Absorb Vita is based on the [Absorb app](https://github.com/pounat/absorb)
+  by pounat (UX/features), as an independent native PS Vita implementation
+  with no Absorb source code or assets included.
+
 ## What is in v1.17
 
 - **License/compliance packaging**:

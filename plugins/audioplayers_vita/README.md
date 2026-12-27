@@ -10,6 +10,8 @@ plugin:
   - progressive `.part` streaming for MP3/FLAC/AAC files while downloading
   - wait-at-EOF behavior and stream size hints for `sceAvPlayer`
   - seek/duration fixes and local Vita playback integration
+  - OGG Vorbis software decoding through `stb_vorbis.c` (public domain/MIT,
+    see its license statement and `NOTICE.md` / `NOTICE`)
   - see `tools/audioplayers_streaming.patch` for a diff against upstream
 
 This is an altered version and is not the original flutter-vita source.

@@ -35,6 +35,7 @@ class VitaPlayer extends ChangeNotifier {
   Duration position = Duration.zero;
   Duration duration = Duration.zero;
   String? error;
+
   /// Transient message while preparing/buffering a streamed track.
   String? buffering;
   double? localResumeSeconds;
@@ -111,7 +112,8 @@ class VitaPlayer extends ChangeNotifier {
       _sleepTick = null;
       return;
     }
-    _sleepTick ??= Timer.periodic(const Duration(seconds: 1), (_) => _checkSleep());
+    _sleepTick ??=
+        Timer.periodic(const Duration(seconds: 1), (_) => _checkSleep());
   }
 
   Future<void> _checkSleep() async {
@@ -266,7 +268,7 @@ class VitaPlayer extends ChangeNotifier {
     if (q.isEmpty) {
       error = streamIfNeeded && b.tracks.isNotEmpty
           ? 'This book has no playable audio format '
-              '(MP3, M4A/AAC or WAV)'
+              '(MP3, M4A/AAC, WAV, FLAC or OGG Vorbis)'
           : 'Download this book first to play it offline';
       notifyListeners();
       return;
@@ -332,6 +334,14 @@ class VitaPlayer extends ChangeNotifier {
   static bool _isFlacEntry(DownloadEntry entry) {
     final lower = '${entry.mimeType} ${entry.path}'.toLowerCase();
     return lower.contains('flac');
+  }
+
+  static bool _isVorbisEntry(DownloadEntry entry) {
+    final lower = '${entry.mimeType} ${entry.path}'.toLowerCase();
+    if (lower.contains('opus')) return false;
+    return lower.contains('vorbis') ||
+        lower.contains('.ogg') ||
+        lower.contains('.oga');
   }
 
   static bool _isM4aEntry(DownloadEntry entry) {
@@ -620,7 +630,7 @@ class VitaPlayer extends ChangeNotifier {
               ? (_isFlacEntry(entry)
                   ? 'audio/flac'
                   : (_isM4aEntry(entry) ? 'audio/mp4' : 'audio/mpeg'))
-              : null);
+              : (_isVorbisEntry(entry) ? 'audio/ogg' : null));
       await audio.play(DeviceFileSource(path, mimeType: mime));
       if (token != _playToken) return;
       loading = false;
@@ -717,8 +727,7 @@ class VitaPlayer extends ChangeNotifier {
     } else {
       final entry = currentEntry;
       if (entry != null && !entry.completed) {
-        buffering =
-            'Seeking is available once this track finishes downloading';
+        buffering = 'Seeking is available once this track finishes downloading';
         notifyListeners();
         return;
       }
@@ -778,7 +787,8 @@ class VitaPlayer extends ChangeNotifier {
 
   void _startTimers() {
     _stopTimers();
-    _pollTimer = Timer.periodic(const Duration(milliseconds: 700), (_) => _poll());
+    _pollTimer =
+        Timer.periodic(const Duration(milliseconds: 700), (_) => _poll());
     _syncTimer = Timer.periodic(const Duration(seconds: 20), (_) => _syncNow());
   }
 
