@@ -1,0 +1,50 @@
+name: absorb_vita
+description: Audiobookshelf client for PlayStation Vita with offline downloads.
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: '>=3.5.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+  # Vita implementations of the plugins with native code. These live in the
+  # flutter-vita repository at the release matching our engine (1.0.7).
+  path_provider: ^2.1.0
+  path_provider_vita:
+    git:
+      url: https://github.com/flutter-vita/flutter-vita.git
+      path: plugins/path_provider_vita
+      ref: 3.47.7-vita.1.0.7
+  shared_preferences: ^2.2.0
+  shared_preferences_vita:
+    git:
+      url: https://github.com/flutter-vita/flutter-vita.git
+      path: plugins/shared_preferences_vita
+      ref: 3.47.7-vita.1.0.7
+  provider: ^6.1.0
+  audioplayers: ^6.0.0
+  # Local copy of flutter-vita's implementation with progressive MP3
+  # (.part) streaming support and seek/duration fixes; see
+  # tools/audioplayers_streaming.patch.
+  audioplayers_vita:
+    path: plugins/audioplayers_vita
+  # Screen brightness control for automatic dimming on idle.
+  screen_vita:
+    path: plugins/screen_vita
+  flutter_vita: ^0.1.1
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+
+vita:
+  title_id: ABSOR0001
+  name: Absorb Vita
+  livearea: vita/livearea
+  splash: vita/splash.png
+
+flutter:
+  uses-material-design: true

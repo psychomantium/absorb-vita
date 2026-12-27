@@ -1,0 +1,332 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_vita/flutter_vita.dart';
+import 'package:provider/provider.dart';
+
+import '../app_state.dart';
+import '../models.dart';
+import '../player.dart';
+import '../theme.dart';
+import '../vita_input.dart';
+import 'player_screen.dart';
+
+class BookDetailScreen extends StatefulWidget {
+  final String itemId;
+  final AbsBook? initialBook;
+
+  const BookDetailScreen({super.key, required this.itemId, this.initialBook});
+
+  @override
+  State<BookDetailScreen> createState() => _BookDetailScreenState();
+}
+
+class _BookDetailScreenState extends State<BookDetailScreen> {
+  AbsBook? _book;
+  String? _error;
+  bool _loading = true;
+  bool _descExpanded = false;
+  String? _cover;
+  StreamSubscription<VitaNavEvent>? _padSub;
+
+  @override
+  void initState() {
+    super.initState();
+    _book = widget.initialBook;
+    if (_book != null) {
+      _cover = context.read<AbsAppState>().downloads.coverPathSync(_book!);
+    }
+    _padSub = VitaInput.events.listen(_onPad);
+    _load();
+  }
+
+  @override
+  void dispose() {
+    _padSub?.cancel();
+    super.dispose();
+  }
+
+  void _onPad(VitaNavEvent e) {
+    if (!mounted || !isCurrentVitaRoute(context)) return;
+    final app = context.read<AbsAppState>();
+    final book = _book;
+    if (book == null) return;
+    final p = e.pressed;
+    if (p & VitaButtons.start != 0) {
+      _play();
+    } else if (p & VitaButtons.square != 0) {
+      if (app.downloads.isDownloaded(book)) return;
+      if (app.downloads.activeForBook(book.id) == null) {
+        app.downloads.enqueueBook(book);
+      } else if (app.downloads.paused) {
+        app.downloads.resume();
+      } else {
+        app.downloads.pause();
+      }
+    }
+  }
+
+  Future<void> _load() async {
+    final app = context.read<AbsAppState>();
+    try {
+      final full = await app.fetchBook(widget.itemId);
+      if (!mounted) return;
+      setState(() {
+        _book = full;
+        _cover = app.downloads.coverPathSync(full) ?? _cover;
+        _loading = false;
+        _error = null;
+      });
+      if (app.downloads.coverPathSync(full) == null) {
+        app.downloads.coverPath(full).then((p) {
+          if (mounted && p != null) setState(() => _cover = p);
+        });
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = 'Could not load book details: $e';
+      });
+    }
+  }
+
+  Future<void> _play({double? startSeconds}) async {
+    final app = context.read<AbsAppState>();
+    final book = _book;
+    if (book == null) return;
+    // Starts playback (or buffering, for a book that is not downloaded yet)
+    // and opens the player right away so it can show progress while the first
+    // track is fetched.
+    app.player.openBook(
+      book,
+      startSeconds: startSeconds,
+      streamIfNeeded: true,
+    );
+    if (!mounted) return;
+    Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => const PlayerScreen()),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final app = context.watch<AbsAppState>();
+    final downloads = app.downloads;
+    final book = _book ?? widget.initialBook;
+
+    return Scaffold(
+      appBar: VitaHeader(
+        title: book?.title ?? 'Book',
+        subtitle: book?.author,
+        showBack: true,
+      ),
+      body: AnimatedBuilder(
+        animation: downloads,
+        builder: (_, __) {
+          if (_loading && book == null) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          if (book == null) {
+            return Center(child: Text(_error ?? 'No book data'));
+          }
+          final downloaded = downloads.isDownloaded(book);
+          final active = downloads.activeForBook(book.id);
+          final progress = book.progress?.progress ?? 0.0;
+          final metaParts = <String>[
+            if (book.publisher.isNotEmpty) book.publisher,
+            if (book.publishedYear.isNotEmpty) book.publishedYear,
+            if (book.genres.isNotEmpty) book.genres.join(', '),
+          ];
+
+          return SingleChildScrollView(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                CachedCover(
+                  path: _cover,
+                  width: 168,
+                  height: 240,
+                  placeholderText: book.author,
+                ),
+                const SizedBox(width: 18),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        book.title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w700),
+                      ),
+                      if (book.subtitle.isNotEmpty) ...[
+                        const SizedBox(height: 2),
+                        Text(book.subtitle,
+                            style: const TextStyle(
+                                fontSize: 13,
+                                fontStyle: FontStyle.italic,
+                                color: Color(0xFFB6C2D4))),
+                      ],
+                      if (book.author.isNotEmpty) ...[
+                        const SizedBox(height: 4),
+                        Text(book.author,
+                            style: const TextStyle(
+                                fontSize: 14, color: Color(0xFFB6C2D4))),
+                      ],
+                      if (book.narrators.isNotEmpty) ...[
+                        const SizedBox(height: 2),
+                        Text('Narrated by ${book.narrators.join(', ')}',
+                            style: const TextStyle(
+                                fontSize: 12, color: Color(0xFF8E9AAE))),
+                      ],
+                      if (book.series.isNotEmpty) ...[
+                        const SizedBox(height: 2),
+                        Text('Series: ${book.series}',
+                            style: const TextStyle(
+                                fontSize: 12, color: Color(0xFF8E9AAE))),
+                      ],
+                      if (metaParts.isNotEmpty) ...[
+                        const SizedBox(height: 2),
+                        Text(metaParts.join(' • '),
+                            style: const TextStyle(
+                                fontSize: 11, color: Color(0xFF8E9AAE))),
+                      ],
+                      const SizedBox(height: 8),
+                      Text(
+                        '${book.tracks.length} audio file${book.tracks.length == 1 ? '' : 's'}'
+                        '${book.chapters.isNotEmpty ? ' • ${book.chapters.length} chapters' : ''} • '
+                        '${formatSeconds(book.duration)}'
+                        '${downloaded ? ' • Downloaded' : ''}',
+                        style: const TextStyle(fontSize: 12, color: Color(0xFF93C5FD)),
+                      ),
+                      if (progress > 0.001) ...[
+                        const SizedBox(height: 6),
+                        VitaBar(value: progress),
+                        Text(
+                          '${(progress * 100).toStringAsFixed(0)}% listened • '
+                          '${formatSeconds(book.progress!.currentTime)}',
+                          style: const TextStyle(fontSize: 11, color: Color(0xFF8E9AAE)),
+                        ),
+                      ],
+                      if (active != null) ...[
+                        const SizedBox(height: 8),
+                        VitaBar(
+                          value: active.fraction,
+                          color: const Color(0xFF93C5FD),
+                          height: 8,
+                        ),
+                        Text(
+                          '${active.title}: ${(active.fraction * 100).toStringAsFixed(0)}% '
+                          '(${formatBytes(active.downloadedBytes)} / ${formatBytes(active.totalBytes)})'
+                          '${active.paused ? ' — paused' : ''}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 11, color: Color(0xFF93C5FD)),
+                        ),
+                      ],
+                      const SizedBox(height: 14),
+                      Wrap(
+                        spacing: 10,
+                        runSpacing: 10,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          FilledButton.icon(
+                            onPressed: () => _play(),
+                            icon: const Icon(Icons.play_arrow),
+                            label: Text(downloaded ? 'Play' : 'Play (stream)'),
+                          ),
+                          if (!downloaded && active == null)
+                            FilledButton.icon(
+                              onPressed: () => downloads.enqueueBook(book),
+                              icon: const Icon(Icons.download),
+                              label: const Text('Download'),
+                            ),
+                          if (active != null && downloads.paused)
+                            FilledButton.icon(
+                              onPressed: downloads.resume,
+                              icon: const Icon(Icons.play_arrow),
+                              label: const Text('Resume'),
+                            )
+                          else if (active != null)
+                            OutlinedButton.icon(
+                              onPressed: downloads.pause,
+                              icon: const Icon(Icons.pause),
+                              label: const Text('Pause'),
+                            ),
+                          if (downloaded || active != null)
+                            OutlinedButton.icon(
+                              onPressed: () {
+                                downloads.deleteBook(book.id);
+                                if (app.player.book?.id == book.id) app.player.stop();
+                              },
+                              icon: const Icon(Icons.delete_outline),
+                              label: const Text('Delete'),
+                            ),
+                          OutlinedButton.icon(
+                            onPressed: () => _load(),
+                            icon: const Icon(Icons.refresh),
+                            label: const Text('Refresh'),
+                          ),
+                        ],
+                      ),
+                      if (!downloaded) ...[
+                        const SizedBox(height: 8),
+                        const Text(
+                          'Play streams over Wi-Fi and keeps downloading in the background. '
+                          'MP3, FLAC and faststart M4A/M4B start after a small buffer; M4B files with the index at the end and WAV prepare the current file first.',
+                          style: TextStyle(fontSize: 11, color: Color(0xFF8E9AAE)),
+                        ),
+                      ],
+                      if (_error != null) ...[
+                        const SizedBox(height: 12),
+                        Text(
+                          _error!,
+                          style: const TextStyle(fontSize: 12, color: Color(0xFFFFB4AB)),
+                        ),
+                      ],
+                      if (downloads.statusMessage != null && active != null) ...[
+                        const SizedBox(height: 6),
+                        Text(
+                          downloads.statusMessage!,
+                          style: const TextStyle(fontSize: 11, color: Color(0xFF8E9AAE)),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+            ),
+                if (book.description.trim().isNotEmpty) ...[
+                  const SizedBox(height: 16),
+                  const Text('About this book',
+                      style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+                  const SizedBox(height: 6),
+                  Text(
+                    book.description.trim(),
+                    maxLines: _descExpanded ? null : 12,
+                    overflow: _descExpanded
+                        ? TextOverflow.visible
+                        : TextOverflow.ellipsis,
+                    style: const TextStyle(
+                        fontSize: 12, height: 1.4, color: Color(0xFFB6C2D4)),
+                  ),
+                  if (book.description.trim().length > 600)
+                    TextButton(
+                      onPressed: () =>
+                          setState(() => _descExpanded = !_descExpanded),
+                      child: Text(_descExpanded ? 'Show less' : 'Show more'),
+                    ),
+                ],
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+}

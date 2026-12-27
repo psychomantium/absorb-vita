@@ -1,0 +1,134 @@
+diff --git a/src/vita_embedder.cc b/src/vita_embedder.cc
+index 58675a0..07446e8 100644
+--- a/src/vita_embedder.cc
++++ b/src/vita_embedder.cc
+@@ -1201,6 +1201,11 @@ struct ImeState {
+   char type_name[48] = {0};    // inputType.name from setClient
+   char action_name[48] = {0};  // inputAction from setClient
+   char pending[1024] = {0};  // editing state seeded before show
++  // The framework's selection and caret rect (logical pixels), so a tap inside
++  // a field moves libime's caret instead of leaving it wherever it was.
++  int pending_caret = -1;
++  double caret_x = 0, caret_y = 0, caret_h = 16;
++  int composing_base = -1, composing_extent = -1;
+ 
+   // libime edits this in place and the handler reads it. Sized as the header
+   // requires: preedit and committed text share the buffer.
+@@ -4483,6 +4488,20 @@ void InitIme() {
+ // sends.
+ void CloseIme(bool user_dismissed = false);
+ 
++// Move libime's own caret to the framework's selection. Without this, a tap
++// inside a TextField moves Flutter's cursor but libime keeps its caret at the
++// end, so the next typed character lands at the end of the text.
++void ImeApplyCaret(int index) {
++  if (!g_ime.open || index < 0) return;
++  SceImeCaret caret;
++  caret.index = static_cast<SceUInt32>(index);
++  caret.x = static_cast<SceUInt32>(g_ime.caret_x * g_pixel_ratio);
++  caret.y = static_cast<SceUInt32>(g_ime.caret_y * g_pixel_ratio);
++  caret.height = static_cast<SceUInt32>(g_ime.caret_h * g_pixel_ratio);
++  if (caret.height < 8) caret.height = 8;
++  sceImeSetCaret(&caret);
++}
++
+ // Everything libime tells us, translated into the two messages the framework
+ // understands.
+ //
+@@ -4520,7 +4539,8 @@ void ImeEventHandler(void* arg, const SceImeEventData* e) {
+       const int preedit_len = static_cast<int>(e->param.text.preeditLength);
+       const int composing_base =
+           preedit_len > 0 ? static_cast<int>(e->param.text.preeditIndex) : -1;
+-      const int composing_extent =
++      g_ime.composing_base = composing_base;
++      g_ime.composing_extent =
+           preedit_len > 0 ? composing_base + preedit_len : -1;
+ 
+       char json[2600];
+@@ -4531,7 +4551,27 @@ void ImeEventHandler(void* arg, const SceImeEventData* e) {
+                     "\"TextAffinity.downstream\",\"selectionIsDirectional\":"
+                     "false,\"composingBase\":%d,\"composingExtent\":%d}]}",
+                     g_ime.client_id, escaped, caret, caret, composing_base,
+-                    composing_extent);
++                    g_ime.composing_extent);
++      SendTextInputMethod(json);
++      break;
++    }
++
++    case SCE_IME_EVENT_UPDATE_CARET: {
++      // The caret moved inside libime (tapping the text box the keyboard
++      // draws, say). Tell the framework so the field's cursor follows it.
++      if (g_ime.client_id < 0) break;
++      char escaped[2048];
++      JsonEscape(g_ime.pending, escaped, sizeof escaped);
++      const int caret = static_cast<int>(e->param.caretIndex);
++      char json[2600];
++      std::snprintf(json, sizeof json,
++                    "{\"method\":\"TextInputClient.updateEditingState\","
++                    "\"args\":[%d,{\"text\":\"%s\",\"selectionBase\":%d,"
++                    "\"selectionExtent\":%d,\"selectionAffinity\":"
++                    "\"TextAffinity.downstream\",\"selectionIsDirectional\":"
++                    "false,\"composingBase\":%d,\"composingExtent\":%d}]}",
++                    g_ime.client_id, escaped, caret, caret,
++                    g_ime.composing_base, g_ime.composing_extent);
+       SendTextInputMethod(json);
+       break;
+     }
+@@ -4685,6 +4725,10 @@ void OpenIme() {
+   }
+   g_ime.multiline_active = (param.option & SCE_IME_OPTION_MULTILINE) != 0;
+   g_ime.open = true;
++  if (g_ime.pending_caret >= 0) {
++    ImeApplyCaret(g_ime.pending_caret);
++    g_ime.pending_caret = -1;
++  }
+   VLog("flutter-vita: IME open (client %d, %s, type %u option 0x%X enter %u%s)\n",
+        g_ime.client_id, g_ime.type_name[0] != '\0' ? g_ime.type_name : "?",
+        (unsigned)param.type, (unsigned)param.option, (unsigned)param.enterLabel,
+@@ -5174,7 +5218,45 @@ void OnPlatformMessage(const FlutterPlatformMessage* message,
+     } else if (std::strcmp(method, "TextInput.setEditingState") == 0) {
+       const char* t = JsonFindValue(body, len, "text");
+       if (t != nullptr) {
+-        JsonUnescape(t, body + len, g_ime.pending, sizeof g_ime.pending);
++        char next[1024] = {0};
++        JsonUnescape(t, body + len, next, sizeof next);
++        const bool changed = std::strcmp(next, g_ime.pending) != 0;
++        std::snprintf(g_ime.pending, sizeof g_ime.pending, "%s", next);
++        if (g_ime.open && changed) {
++          // The app changed the text itself (clear button, programmatic set).
++          // Push it into the open keyboard so the next key starts from it.
++          SceWChar16 wide[SCE_IME_MAX_TEXT_LENGTH + 1];
++          Utf8ToUtf16(next, wide, SCE_IME_MAX_TEXT_LENGTH + 1);
++          size_t n = 0;
++          while (wide[n] != 0) n++;
++          sceImeSetText(wide, static_cast<SceUInt32>(n));
++        }
++      }
++      // Selection: tapping inside a field changes Flutter's cursor and sends
++      // this, but libime has its own caret at the end. Move it to match.
++      const char* sel = JsonFindValue(body, len, "selectionBase");
++      if (sel == nullptr) sel = JsonFindValue(body, len, "selectionExtent");
++      if (sel != nullptr) {
++        const int idx = std::atoi(sel);
++        if (idx >= 0) {
++          if (g_ime.open) {
++            ImeApplyCaret(idx);
++          } else {
++            g_ime.pending_caret = idx;
++          }
++        }
++      }
++    } else if (std::strcmp(method, "TextInput.setCaretRect") == 0) {
++      const char* v = nullptr;
++      if ((v = JsonFindValue(body, len, "x")) != nullptr) {
++        g_ime.caret_x = std::atof(v);
++      }
++      if ((v = JsonFindValue(body, len, "y")) != nullptr) {
++        g_ime.caret_y = std::atof(v);
++      }
++      if ((v = JsonFindValue(body, len, "height")) != nullptr) {
++        const double h = std::atof(v);
++        if (h > 0) g_ime.caret_h = h;
+       }
+     } else if (std::strcmp(method, "TextInput.show") == 0) {
+       // Shown whenever the framework asks, autofocus included.

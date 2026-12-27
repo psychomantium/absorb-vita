@@ -1,0 +1,115 @@
+flutter-vita
+Copyright (c) 2026, Aleksandr Martseniuk
+
+This file names the code from other projects that is in a `.vpk` built with
+this toolchain, and the licence of each.
+
+## Our own code
+
+The code in this repository, flutter-vita-embedder and flutter-vita-packages
+is under the zlib licence ([LICENSE](LICENSE)) since 2026-10-14. That licence
+has no condition for a binary. Thus a developer who shares a `.vpk` has no
+duty from our code ([ADR-0023](docs/adr/0023-our-code-is-under-the-zlib-licence.md)).
+Before 2026-10-14 this code was BSD-3-Clause.
+
+## What each .vpk carries for the other projects
+
+A `.vpk` statically links the Flutter engine, Skia, the Dart runtime, ICU,
+HarfBuzz and their dependencies into `eboot.bin`. Most of them are
+BSD-3-Clause. Clause 2 of BSD-3 says that the copyright notice and the
+disclaimer must go with each binary. The developer does nothing for this,
+because the toolchain does it:
+
+- `flutter build` writes `flutter_assets/NOTICES.Z` into each app.
+  `showLicensePage()` shows its contents in the app. It contains each licence
+  text of `LICENSE.engine`: on 2026-10-14 the gallery's `NOTICES.Z` had all
+  1,594 of them.
+- The template puts each font's own `OFL.txt` beside it. See below.
+
+`LICENSE.engine` is in the engine artifact
+(`flutter-engine-vita-<version>/LICENSE.engine`). It is Flutter's own
+generated list of every third-party licence in the engine: about 30,000 lines
+that cover Skia, Dart, ICU, HarfBuzz, libpng, zlib, FreeType, Abseil and the
+others. Upstream's licence tooling makes it from the engine sources, at the
+pinned revision that this project builds. Thus it names the components that
+are linked. A list written by hand would be incomplete, and nobody could
+verify it.
+
+## Nothing LGPL, since 2026-09-14
+
+Until that date every `eboot.bin` this toolchain produced linked vitaGL and
+vitaShaRK, both LGPL-3.0-or-later, and the paragraph that stood here told
+whoever shipped a `.vpk` what section 4 of the LGPL asked of them. ADR-0018
+found that obligation landing on every developer, ADR-0019 decided to write
+the GLES2 layer here instead, and `gles2/` is that layer: this
+project's own, over `sceGxm` and Sony's `libshacccg` on the console. No
+vitaGL, no vitaShaRK, no taiHEN in the link. The history is in the two ADRs
+and in git; nothing about it applies to a `.vpk` built from this tree.
+
+## The two fonts
+
+Both are under the **SIL Open Font License 1.1**, and each `.vpk` carries
+both in `app0:/fonts`. Since 2026-10-14 both files come from
+[google/fonts](https://github.com/google/fonts) at commit `e9678a538532`,
+byte for byte:
+
+| File in the `.vpk` | File in google/fonts | Version |
+|---|---|---|
+| `fonts/Roboto.ttf` | `ofl/roboto/Roboto[wdth,wght].ttf` | 3.015 |
+| `fonts/RobotoMono.ttf` | `ofl/robotomono/RobotoMono[wght].ttf` | 3.001 |
+| `fonts/Roboto-OFL.txt` | `ofl/roboto/OFL.txt` | |
+| `fonts/RobotoMono-OFL.txt` | `ofl/robotomono/OFL.txt` | |
+
+The OFL permits what this project does. You can bundle a font with software,
+share it and sell the result. Two conditions apply:
+
+- **The copyright notice and the licence must go with each copy.** Each
+  family's own `OFL.txt` goes into the `.vpk` beside the font, with the
+  family's own copyright line.
+- **You must not sell the fonts alone**, and a changed version must not use a
+  Reserved Font Name. We do not change or sell them. Neither file names a
+  Reserved Font Name.
+
+Before 2026-10-14 the two files had no clear source. The Roboto copy was a
+Flutter unit-test file, and the Roboto Mono copy came from the DevTools files
+in a Dart SDK prebuilt. Neither had its own licence file, and the one
+`OFL.txt` beside them had the copyright line of Noto Emoji.
+
+## Our changes to other projects keep their licences
+
+A change to a file is a derivative work of that file, so it carries the
+licence of the project it changes, not this project's. The [LICENSE](LICENSE)
+at the root covers this repository's own code and does not reach them.
+
+There are no patch files here any more. Every such change is a commit in a
+fork of the project it changes, under the licence that fork already carries
+([ADR-0021](docs/adr/0021-the-port-is-commits-not-patches.md)).
+
+| Where the change lives | Licence it inherits |
+|---|---|
+| `flutter-vita/flutter`, `flutter-vita/dart-sdk`, `flutter-vita/skia`, `flutter-vita/zlib` | BSD-3-Clause |
+| `flutter-vita/abseil-cpp` | Apache-2.0 |
+| `flutter-vita/boringssl` | see BoringSSL's own `LICENSE` |
+| The test-app forks (`localsend`, `keklist_flutter`, `flutter-wonderous-app`, `flutter_manga_reader`) | whatever each application uses; they are unrelated projects |
+
+## Components
+
+| Component | Licence |
+|---|---|
+| Flutter engine, framework, Dart SDK, Skia | BSD-3-Clause |
+| Everything vendored beneath them | see `LICENSE.engine` |
+| Roboto (`Roboto.ttf`) | SIL Open Font License 1.1 |
+| Roboto Mono (`RobotoMono.ttf`) | SIL Open Font License 1.1 |
+| VitaSDK headers and stub libraries | see the VitaSDK distribution; not redistributed here |
+| Khronos GLES 2.0 headers (`gles2/include/GLES2/gl2.h`, `gles2/include/KHR/khrplatform.h`) | MIT-style Khronos licence, in each file |
+| Khronos `gles2/include/GLES2/gl2platform.h` | Apache-2.0, in the file |
+| This project's code: the embedder, `gles2/` (fvita_gles2), `templates/`, `plugins/`, the packages | zlib ([LICENSE](LICENSE)) |
+
+This project vendors no third-party source except the three Khronos headers
+above: declarations only, so no code from them goes into a `.vpk`. They are
+here because VitaSDK's base archive does not have them (ADR-0019, amended
+2026-10-27). `third_party/` is checked out by
+tooling and is not committed; the exact revisions are pinned in
+[docs/versions.md](docs/versions.md). The modifications are commits on a fork
+of each project, listed in [docs/engine.md](docs/engine.md), and each fork
+keeps its upstream's license.

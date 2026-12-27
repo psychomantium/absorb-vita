@@ -1,0 +1,490 @@
+diff -ruN -x dr_flac.h /tmp/opencode/flutter-vita/plugins/audioplayers_vita/vita/audioplayers.c plugins/audioplayers_vita/vita/audioplayers.c
+--- /tmp/opencode/flutter-vita/plugins/audioplayers_vita/vita/audioplayers.c	2026-12-26 11:06:21.432008027 +0200
++++ plugins/audioplayers_vita/vita/audioplayers.c	2026-12-26 11:27:48.475311280 +0200
+@@ -42,8 +42,18 @@
+ #include <string.h>
+ #include <strings.h>
+ 
++// FLAC decoder (public domain / MIT-0, https://github.com/mackron/dr_libs).
++// The Vita's hardware decoders handle MP3/AAC/ATRAC but not FLAC, so this is
++// decoded in software to PCM and sent to the same BGM output port.
++#define DR_FLAC_IMPLEMENTATION
++#define DR_FLAC_NO_STDIO
++#define DR_FLAC_NO_WCHAR
++#define DR_FLAC_NO_OGG
++#define DR_FLAC_NO_SIMD
++#include "dr_flac.h"
++
+ enum { kPlayers = 8, kRate = 48000, kGrain = 768 };  // 16 ms a grain
+-enum { kNone, kPcm, kAv, kMp3 };
++enum { kNone, kPcm, kAv, kMp3, kFlac };
+ enum { kIdle, kPrepared, kPlaying, kPaused, kCompleted };
+ enum { kCmdNone, kCmdPlay, kCmdPause, kCmdStop, kCmdSeek, kCmdRelease, kCmdQuit };
+ enum { kRelease, kLoop, kStopMode };
+@@ -66,6 +76,8 @@
+   SceUID av_fd;
+   uint64_t av_dur;
+   volatile uint32_t av_pos_ms;
++  int av_streaming;          // path ends in .part: download still growing
++  uint64_t av_size_hint;     // final size from the ".size" sidecar
+   // mp3
+   SceUID mp3_fd;
+   int64_t mp3_size;     // of the file
+@@ -77,11 +89,25 @@
+   int mp3_ver, mp3_rate, mp3_ch, mp3_spf;  // MPEG version, Hz, channels, samples per frame
+   uint64_t mp3_frames;  // total, counted from Xing or estimated from the size
+   volatile uint64_t mp3_samples;  // decoded so far
++  // Progressive playback of a file the app is still downloading: the path
++  // ends in ".part", and the downloader renames it when all bytes are there.
++  int mp3_streaming;
++  int mp3_has_xing;
++  int mp3_frame_len;
++  uint64_t mp3_full_size;  // Xing/Info byte count, when it carries one
+   SceAudiodecCtrl dec;
+   SceAudiodecInfo dec_info;
+   int dec_open;
+   uint8_t* dec_es;
+   int16_t* dec_pcm;
++  // flac (software decode -> PCM on the BGM port)
++  drflac* flac;
++  SceUID flac_fd;
++  SceUInt32 flac_rate;
++  SceUInt32 flac_ch;
++  drflac_uint64 flac_total;
++  volatile drflac_uint64 flac_pos_frames;
++  int flac_streaming;
+   // all
+   volatile float volume, balance;
+   volatile int gain_dirty;
+@@ -92,6 +118,10 @@
+   char err_what[64];
+ } Player;
+ 
++// Progressive-download helpers shared by the MP3 and sceAvPlayer paths.
++static int mp3_path_is_part(const char* path);
++static int mp3_part_exists(const Player* p);
++
+ static Player g_players[kPlayers];
+ static SceUID g_lock = -1;
+ 
+@@ -258,6 +288,27 @@
+ // file and decoded nothing (gallery build 49).
+ static int av_open(void* arg, const char* filename) {
+   Player* p = arg;
++  p->av_streaming = mp3_path_is_part(p->path);
++  p->av_size_hint = 0;
++  if (p->av_streaming) {
++    // The app writes the final file size beside a streaming .part file so
++    // sceAvPlayer sees the full length while only part of it is on the card.
++    char sidecar[280];
++    snprintf(sidecar, sizeof sidecar, "%s.size", p->path);
++    const SceUID fd = sceIoOpen(sidecar, SCE_O_RDONLY, 0);
++    if (fd >= 0) {
++      char buf[32] = {0};
++      const int n = sceIoRead(fd, buf, sizeof buf - 1);
++      sceIoClose(fd);
++      if (n > 0) {
++        uint64_t value = 0;
++        for (const char* c = buf; *c >= '0' && *c <= '9'; c++) {
++          value = value * 10u + (uint64_t)(*c - '0');
++        }
++        p->av_size_hint = value;
++      }
++    }
++  }
+   p->av_fd = sceIoOpen(filename, SCE_O_RDONLY, 0);
+   return p->av_fd >= 0 ? 0 : -1;
+ }
+@@ -265,17 +316,46 @@
+   Player* p = arg;
+   if (p->av_fd >= 0) sceIoClose(p->av_fd);
+   p->av_fd = -1;
++  p->av_streaming = 0;
++  p->av_size_hint = 0;
+   return 0;
+ }
+ static int av_read_offset(void* arg, uint8_t* buffer, uint64_t position, uint32_t length) {
+   Player* p = arg;
+   if (p->av_fd < 0) return -1;
+   sceIoLseek(p->av_fd, (SceOff)position, SCE_SEEK_SET);
+-  return sceIoRead(p->av_fd, buffer, length);
++  uint32_t got = 0;
++  while (got < length) {
++    const int n = sceIoRead(p->av_fd, buffer + got, (SceSize)(length - got));
++    if (n > 0) {
++      got += (uint32_t)n;
++      continue;
++    }
++    if (n < 0) return got > 0 ? (int)got : n;
++    if (p->av_streaming) {
++      if (!p->alive || p->cmd != kCmdNone) break;
++      if (mp3_part_exists(p)) {
++        // Download still in progress: wait for more bytes rather than telling
++        // sceAvPlayer the file ended here.
++        sceKernelDelayThread(20000);
++        continue;
++      }
++      // The download completed and renamed the .part (or was cancelled): one
++      // last read before treating this as real EOF.
++      const int n2 = sceIoRead(p->av_fd, buffer + got, (SceSize)(length - got));
++      if (n2 > 0) {
++        got += (uint32_t)n2;
++        continue;
++      }
++    }
++    break;
++  }
++  return (int)got;
+ }
+ static uint64_t av_size(void* arg) {
+   Player* p = arg;
+   if (p->av_fd < 0) return 0;
++  if (p->av_streaming && p->av_size_hint > 0) return p->av_size_hint;
+   const SceOff end = sceIoLseek(p->av_fd, 0, SCE_SEEK_END);
+   sceIoLseek(p->av_fd, 0, SCE_SEEK_SET);
+   return (uint64_t)end;
+@@ -348,15 +428,19 @@
+ 
+ static void mp3_seek_ms(Player* p, uint32_t ms);
+ static void mp3_close(Player* p);
++static void flac_seek_ms(Player* p, uint32_t ms);
++static void flac_close(Player* p);
+ 
+ static void finished(Player* p) {
+   if (p->release_mode == kLoop) {
+     p->pos = 0;
+     if (p->kind == kMp3) mp3_seek_ms(p, 0);
++    if (p->kind == kFlac) flac_seek_ms(p, 0);
+     return;
+   }
+   p->pos = 0;
+   if (p->kind == kMp3) mp3_seek_ms(p, 0);
++  if (p->kind == kFlac) flac_seek_ms(p, 0);
+   p->state = kCompleted;
+   p->ev_complete++;
+   if (p->kind == kAv) av_close_player(p);
+@@ -367,6 +451,7 @@
+     p->pcm = NULL;
+     p->frames = 0;
+     if (p->kind == kMp3) mp3_close(p);
++    if (p->kind == kFlac) flac_close(p);
+     p->kind = kNone;
+   }
+ }
+@@ -466,9 +551,11 @@
+       return;
+     }
+     // The player opens the stream on its own thread; IsActive is false for a
+-    // while after AddSource.
++    // while after AddSource. A streaming .part file may take a little longer
++    // while its first chunks are read through the blocking callback.
+     const uint64_t t0 = sceKernelGetProcessTimeWide();
+-    while (!sceAvPlayerIsActive(p->av) && sceKernelGetProcessTimeWide() - t0 < 3000000ULL) sceKernelDelayThread(2000);
++    const uint64_t wait_us = p->av_streaming ? 8000000ULL : 3000000ULL;
++    while (!sceAvPlayerIsActive(p->av) && sceKernelGetProcessTimeWide() - t0 < wait_us) sceKernelDelayThread(2000);
+     if (!sceAvPlayerIsActive(p->av)) {
+       p->err = -1;
+       snprintf(p->err_what, sizeof p->err_what, "the player never became active");
+@@ -551,6 +638,147 @@
+   return (v == 3 ? 144 : 72) * bitrate / hz + pad;
+ }
+ 
++// Is the file still being written? A ".part" path is the downloader's
++// in-progress file; it is renamed when the download completes (or removed if
++// cancelled), which is how a streaming player tells "wait for more bytes"
++// from "the stream ended".
++static int mp3_path_is_part(const char* path) {
++  const size_t n = path ? strlen(path) : 0;
++  return n > 5 && strcmp(path + n - 5, ".part") == 0;
++}
++
++static int mp3_part_exists(const Player* p) {
++  const SceUID fd = sceIoOpen(p->path, SCE_O_RDONLY, 0);
++  if (fd < 0) return 0;
++  sceIoClose(fd);
++  return 1;
++}
++
++// ---- FLAC -----------------------------------------------------------------
++//
++// Software decode through dr_flac, straight into the BGM port as PCM. A
++// ".part" file is waited on the same way the MP3 path does, so a FLAC book
++// streams too: the read callback sleeps while the downloader still has the
++// file open and no bytes are available yet.
++
++static size_t flac_io_read(void* user, void* out, size_t bytes) {
++  Player* p = (Player*)user;
++  uint8_t* dst = (uint8_t*)out;
++  size_t got = 0;
++  while (got < bytes) {
++    if (!p->alive || p->cmd != kCmdNone) break;
++    const int n = sceIoRead(p->flac_fd, dst + got, (SceSize)(bytes - got));
++    if (n > 0) {
++      got += (size_t)n;
++      continue;
++    }
++    if (n == 0 && p->flac_streaming && mp3_part_exists(p)) {
++      sceKernelDelayThread(20000);
++      continue;
++    }
++    break;
++  }
++  return got;
++}
++
++static drflac_bool32 flac_io_seek(void* user, int offset, drflac_seek_origin origin) {
++  Player* p = (Player*)user;
++  int whence = SCE_SEEK_SET;
++  if (origin == DRFLAC_SEEK_CUR) whence = SCE_SEEK_CUR;
++  else if (origin == DRFLAC_SEEK_END) whence = SCE_SEEK_END;
++  const int64_t r = sceIoLseek(p->flac_fd, (int64_t)offset, whence);
++  return r >= 0 ? DRFLAC_TRUE : DRFLAC_FALSE;
++}
++
++static int flac_open(Player* p, const char* path, const char** why) {
++  p->flac_fd = sceIoOpen(path, SCE_O_RDONLY, 0);
++  if (p->flac_fd < 0) {
++    *why = "cannot open";
++    return p->flac_fd;
++  }
++  p->flac_streaming = mp3_path_is_part(path);
++  p->flac = drflac_open(flac_io_read, flac_io_seek, NULL, p, NULL);
++  if (p->flac == NULL) {
++    *why = "not a FLAC stream";
++    return -1;
++  }
++  p->flac_rate = p->flac->sampleRate;
++  p->flac_ch = p->flac->channels;
++  p->flac_total = p->flac->totalPCMFrameCount;
++  p->flac_pos_frames = 0;
++  if (p->flac_ch < 1 || p->flac_ch > 2) {
++    *why = "FLAC with more than 2 channels";
++    return -1;
++  }
++  if (p->flac_rate < 8000 || p->flac_rate > 48000) {
++    *why = "FLAC sample rate outside 8-48 kHz";
++    return -1;
++  }
++  fvita_log("audioplayers", "%s: flac %u Hz %u ch, %llu frames", p->id, (unsigned)p->flac_rate,
++            (unsigned)p->flac_ch, (unsigned long long)p->flac_total);
++  return 0;
++}
++
++static void flac_close(Player* p) {
++  if (p->flac != NULL) {
++    drflac_close(p->flac);
++    p->flac = NULL;
++  }
++  if (p->flac_fd >= 0) {
++    sceIoClose(p->flac_fd);
++    p->flac_fd = -1;
++  }
++  p->flac_pos_frames = 0;
++}
++
++static void flac_seek_ms(Player* p, uint32_t ms) {
++  if (p->flac == NULL || p->flac_rate == 0) return;
++  drflac_uint64 target = (drflac_uint64)ms * (drflac_uint64)p->flac_rate / 1000ULL;
++  if (p->flac_total > 0 && target > p->flac_total) target = p->flac_total;
++  if (drflac_seek_to_pcm_frame(p->flac, target)) {
++    p->flac_pos_frames = target;
++  }
++}
++
++static void flac_grain(Player* p) {
++  if (p->flac == NULL) {
++    finished(p);
++    return;
++  }
++  const SceUInt32 grain = 1024;
++  if (p->port < 0) {
++    p->port = sceAudioOutOpenPort(SCE_AUDIO_OUT_PORT_TYPE_BGM, grain, (int)p->flac_rate,
++                                  p->flac_ch == 1 ? SCE_AUDIO_OUT_MODE_MONO : SCE_AUDIO_OUT_MODE_STEREO);
++    if (p->port < 0) {
++      p->err = p->port;
++      snprintf(p->err_what, sizeof p->err_what, "sceAudioOutOpenPort(BGM flac)");
++      fvita_log("audioplayers", "%s: %s 0x%08X", p->id, p->err_what, (unsigned)p->port);
++      p->state = kPrepared;
++      return;
++    }
++    p->gain_dirty = 1;
++  }
++  if (p->gain_dirty) apply_gain(p);
++  static int16_t grains[kPlayers][1024 * 2];
++  int16_t* g = grains[p - g_players];
++  const drflac_uint64 got = drflac_read_pcm_frames_s16(p->flac, grain, g);
++  if (got == 0) {
++    if (p->cmd != kCmdNone) return;
++    if (p->flac_streaming && mp3_part_exists(p)) {
++      sceKernelDelayThread(20000);
++      return;
++    }
++    finished(p);
++    return;
++  }
++  if (got < grain) {
++    memset(g + (size_t)got * p->flac_ch, 0,
++           (size_t)(grain - got) * p->flac_ch * sizeof(int16_t));
++  }
++  sceAudioOutOutput(p->port, g);
++  p->flac_pos_frames += got;
++}
++
+ // The window holds at least `need` bytes from p->mp3_at, or what the file
+ // has left. Returns the bytes available.
+ static size_t mp3_fill(Player* p, size_t need) {
+@@ -629,6 +857,10 @@
+     *why = "cannot open";
+     return p->mp3_fd;
+   }
++  p->mp3_streaming = mp3_path_is_part(path);
++  p->mp3_has_xing = 0;
++  p->mp3_frame_len = 0;
++  p->mp3_full_size = 0;
+   p->mp3_size = sceIoLseek(p->mp3_fd, 0, SCE_SEEK_END);
+   p->mp3_buf = malloc(kMp3Window);
+   p->dec_es = memalign(SCE_AUDIODEC_ALIGNMENT_SIZE, SCE_AUDIODEC_ROUND_UP(SCE_AUDIODEC_MP3_MAX_ES_SIZE));
+@@ -659,11 +891,16 @@
+   // when bit 0 of the flags is set. That frame is not audio and is skipped.
+   const int side = p->mp3_ver == 3 ? (p->mp3_ch == 1 ? 17 : 32) : (p->mp3_ch == 1 ? 9 : 17);
+   p->mp3_frames = 0;
++  p->mp3_frame_len = len;
+   if (mp3_fill(p, (size_t)len) >= (size_t)len) {
+     h = p->mp3_buf + p->mp3_buf_at;
+     const uint8_t* x = h + 4 + side;
+     if (4 + side + 12 <= len && (memcmp(x, "Xing", 4) == 0 || memcmp(x, "Info", 4) == 0) && (x[7] & 1)) {
++      p->mp3_has_xing = 1;
+       p->mp3_frames = (uint64_t)x[8] << 24 | (uint64_t)x[9] << 16 | (uint64_t)x[10] << 8 | x[11];
++      if (4 + side + 16 <= len && (x[7] & 2)) {
++        p->mp3_full_size = (uint64_t)x[12] << 24 | (uint64_t)x[13] << 16 | (uint64_t)x[14] << 8 | x[15];
++      }
+       p->mp3_data = p->mp3_at + len;
+       p->mp3_at = p->mp3_data;
+     }
+@@ -709,12 +946,20 @@
+ // Back to a position: bytes in proportion to time, then the next header.
+ // Exact only for CBR, but a seek bar does not know the difference.
+ static void mp3_seek_ms(Player* p, uint32_t ms) {
++  if (p->mp3_streaming && p->mp3_fd >= 0) {
++    const int64_t sz = sceIoLseek(p->mp3_fd, 0, SCE_SEEK_END);
++    if (sz > 0) p->mp3_size = sz;
++    if (!p->mp3_has_xing && p->mp3_frame_len > 0) {
++      p->mp3_frames = (uint64_t)(p->mp3_size - p->mp3_data) / (uint64_t)p->mp3_frame_len;
++    }
++  }
+   const uint64_t total_ms = p->mp3_rate ? p->mp3_frames * (uint64_t)p->mp3_spf * 1000ULL / (uint64_t)p->mp3_rate : 0;
++  const uint64_t full_size = p->mp3_full_size > (uint64_t)p->mp3_size ? p->mp3_full_size : (uint64_t)p->mp3_size;
+   if (total_ms == 0 || ms >= total_ms) {
+     p->mp3_at = p->mp3_data;
+     p->mp3_samples = 0;
+   } else {
+-    p->mp3_at = p->mp3_data + (int64_t)((uint64_t)(p->mp3_size - p->mp3_data) * ms / total_ms);
++    p->mp3_at = p->mp3_data + (int64_t)((full_size - (uint64_t)p->mp3_data) * ms / total_ms);
+     p->mp3_samples = (uint64_t)ms * (uint64_t)p->mp3_rate / 1000ULL;
+   }
+   p->mp3_buf_len = p->mp3_buf_at = 0;
+@@ -737,6 +982,13 @@
+   if (p->gain_dirty) apply_gain(p);
+   const int len = mp3_sync(p);
+   if (len == 0 || mp3_fill(p, (size_t)len) < (size_t)len) {
++    if (p->mp3_streaming && mp3_part_exists(p)) {
++      // Still downloading: wait for the file to grow instead of ending the
++      // track. When the download finishes the .part is renamed and playback
++      // reaches this branch at real EOF, which then ends the track.
++      sceKernelDelayThread(20000);
++      return;
++    }
+     finished(p);
+     return;
+   }
+@@ -783,6 +1035,10 @@
+       if (p->kind == kAv) av_close_player(p);
+       else close_port(p);
+       if (p->kind == kMp3) mp3_seek_ms(p, 0);
++      if (p->kind == kFlac) {
++        flac_seek_ms(p, 0);
++        p->flac_pos_frames = 0;
++      }
+       p->pos = 0;
+       p->av_pos_ms = 0;
+       if (p->kind != kNone) p->state = kPrepared;
+@@ -796,6 +1052,8 @@
+         if (p->av) sceAvPlayerJumpToTime(p->av, p->av_pos_ms);
+       } else if (p->kind == kMp3) {
+         mp3_seek_ms(p, (uint32_t)(arg < 0 ? 0 : arg));
++      } else if (p->kind == kFlac) {
++        flac_seek_ms(p, (uint32_t)(arg < 0 ? 0 : arg));
+       }
+       p->ev_seek++;
+       break;
+@@ -804,6 +1062,7 @@
+       if (p->kind == kAv) av_close_player(p);
+       else close_port(p);
+       if (p->kind == kMp3) mp3_close(p);
++      if (p->kind == kFlac) flac_close(p);
+       free(p->pcm);
+       p->pcm = NULL;
+       p->frames = 0;
+@@ -828,6 +1087,7 @@
+       if (p->kind == kPcm) pcm_grain(p);
+       else if (p->kind == kAv) av_grain(p);
+       else if (p->kind == kMp3) mp3_grain(p);
++      else if (p->kind == kFlac) flac_grain(p);
+       else p->state = kIdle;
+     } else {
+       sceKernelDelayThread(4000);
+@@ -865,6 +1125,14 @@
+ }
+ 
+ // By name or mime, or by the bytes: an ID3v2 tag or a frame sync.
++static int is_flac(const char* path, const char* mime, const uint8_t* head, size_t n) {
++  if (mime && strstr(mime, "flac")) return 1;
++  const size_t l = path ? strlen(path) : 0;
++  if (l > 5 && strcasecmp(path + l - 5, ".flac") == 0) return 1;
++  if (head != NULL && n >= 4 && memcmp(head, "fLaC", 4) == 0) return 1;
++  return 0;
++}
++
+ static int is_mp3(const char* path, const char* mime, const uint8_t* head, size_t n) {
+   if (mime && (strstr(mime, "mpeg") || strstr(mime, "mp3"))) return 1;
+   const size_t l = path ? strlen(path) : 0;
+@@ -936,6 +1204,20 @@
+     return fvita_reply_ok(out, cap, "{\"kind\":\"mp3\",\"duration_ms\":%llu}",
+                           (unsigned long long)(p->mp3_frames * (uint64_t)p->mp3_spf * 1000ULL / (uint64_t)p->mp3_rate));
+   }
++  if (is_flac(p->path, mime, data, len)) {
++    const char* why = "";
++    const int r = flac_open(p, p->path, &why);
++    if (r < 0) {
++      flac_close(p);
++      return fvita_reply_err(out, cap, "source", why, r);
++    }
++    p->kind = kFlac;
++    p->state = kPrepared;
++    p->ev_prepared++;
++    const unsigned long long dur =
++        p->flac_rate ? p->flac_total * 1000ULL / (unsigned long long)p->flac_rate : 0;
++    return fvita_reply_ok(out, cap, "{\"kind\":\"flac\",\"duration_ms\":%llu}", dur);
++  }
+   p->kind = kAv;
+   p->av_dur = mp4_duration_ms(p->path);
+   p->av_pos_ms = 0;
+@@ -968,6 +1250,7 @@
+       p->port = -1;
+       p->av_fd = -1;
+       p->mp3_fd = -1;
++      p->flac_fd = -1;
+       p->volume = 1;
+       p->alive = 1;
+       p->thread = sceKernelCreateThread("fvita-audioplayer", player_thread, 0x10000100, 0x8000, 0, 0, NULL);
+@@ -1055,6 +1338,10 @@
+       pos = p->mp3_samples * 1000ULL / (unsigned long long)p->mp3_rate;
+       dur = p->mp3_frames * (unsigned long long)p->mp3_spf * 1000ULL / (unsigned long long)p->mp3_rate;
+     }
++    if (p->kind == kFlac && p->flac_rate) {
++      pos = (unsigned long long)p->flac_pos_frames * 1000ULL / (unsigned long long)p->flac_rate;
++      dur = (unsigned long long)p->flac_total * 1000ULL / (unsigned long long)p->flac_rate;
++    }
+     char durs[24];
+     if (p->kind == kNone || (p->kind == kAv && dur == 0)) snprintf(durs, sizeof durs, "null");
+     else snprintf(durs, sizeof durs, "%llu", dur);

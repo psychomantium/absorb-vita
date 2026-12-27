@@ -1,0 +1,444 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:absorb_vita/abs_api.dart';
+import 'package:absorb_vita/download_manager.dart';
+import 'package:absorb_vita/models.dart';
+import 'package:absorb_vita/prefs.dart';
+
+/// A small in-process stand-in for Audiobookshelf's REST API.
+class FakeAudiobookshelf {
+  final HttpServer server;
+  final Uint8List audio;
+  final List<Map<String, dynamic>> progressPatches = [];
+  final List<String> requestPaths = [];
+  int coverRequests = 0;
+  int fileRequests = 0;
+  int rangeRequests = 0;
+
+  static const itemId = 'aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa';
+  static const libId = 'bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb';
+  static const ino = 'track1.mp3';
+
+  FakeAudiobookshelf._(this.server, this.audio);
+
+  static Future<FakeAudiobookshelf> start({int audioBytes = 700000}) async {
+    final data = Uint8List(audioBytes);
+    for (var i = 0; i < data.length; i++) {
+      data[i] = (i * 31 + 7) & 0xFF;
+    }
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    final fake = FakeAudiobookshelf._(server, data);
+    server.listen(fake._handle);
+    return fake;
+  }
+
+  String get baseUrl => 'http://127.0.0.1:${server.port}';
+
+  Map<String, dynamic> get item => {
+        'id': itemId,
+        'libraryId': libId,
+        'mediaType': 'book',
+        'updatedAt': 1700000000000,
+        'media': {
+          'type': 'book',
+          'duration': 42.0,
+          'metadata': {
+            'title': 'The Vita Audiobook',
+            'subtitle': 'A Test Story',
+            'authorName': 'A. Tester',
+            'narrators': ['N. Reader'],
+            'publisher': 'Vita Press',
+            'publishedYear': '2026',
+            'genres': ['Testing'],
+          },
+          'tracks': [
+            {
+              'index': 1,
+              'title': 'Part 1',
+              'contentUrl': '/api/items/$itemId/file/$ino',
+              'mimeType': 'audio/mpeg',
+              'codec': 'mp3',
+              'duration': 42.0,
+              'size': audio.length,
+            },
+          ],
+          'chapters': [
+            {'start': 0.0, 'end': 20.0, 'title': 'Chapter 1'},
+            {'start': 20.0, 'end': 42.0, 'title': 'Chapter 2'},
+          ],
+        },
+        'userMediaProgress': {
+          'id': 'progress-1',
+          'currentTime': 7.5,
+          'duration': 42.0,
+          'progress': 7.5 / 42.0,
+          'isFinished': false,
+        },
+      };
+
+  Future<void> _handle(HttpRequest req) async {
+    requestPaths.add(req.uri.path);
+    var path = req.uri.path;
+    // Simulate a reverse proxy mounted at /abs: the client must keep the
+    // prefix on every endpoint.
+    if (path == '/abs' || path.startsWith('/abs/')) {
+      path = path.length <= 4 ? '/' : path.substring(4);
+    }
+    final token = req.uri.queryParameters['token'];
+    final auth = req.headers.value('authorization');
+    final res = req.response;
+
+    if (path == '/login' && req.method == 'POST') {
+      final body = jsonDecode(await utf8.decodeStream(req)) as Map<String, dynamic>;
+      if (body['username'] == 'tester' && body['password'] == 'secret') {
+        res.headers.contentType = ContentType.json;
+        res.write(jsonEncode({
+          'user': {
+            'id': 'u1',
+            'accessToken': 'valid-token',
+            'refreshToken': 'valid-refresh',
+          }
+        }));
+      } else {
+        res.statusCode = 401;
+        res.write('bad credentials');
+      }
+      await res.close();
+      return;
+    }
+
+    if (path == '/auth/refresh' && req.method == 'POST') {
+      if (req.headers.value('x-refresh-token') == 'valid-refresh') {
+        res.headers.contentType = ContentType.json;
+        res.write(jsonEncode({
+          'accessToken': 'refreshed-token',
+          'refreshToken': 'refreshed-refresh',
+        }));
+      } else {
+        res.statusCode = 401;
+        res.write('bad refresh token');
+      }
+      await res.close();
+      return;
+    }
+
+    // Every other endpoint requires the token either as Bearer or ?token=.
+    const validTokens = {'valid-token', 'refreshed-token'};
+    final bearer = (auth ?? '').startsWith('Bearer ')
+        ? auth!.substring(7)
+        : null;
+    if (!validTokens.contains(token) && !validTokens.contains(bearer)) {
+      res.statusCode = 401;
+      res.write('unauthorized');
+      await res.close();
+      return;
+    }
+
+    if (path == '/api/authorize' && req.method == 'POST') {
+      await req.drain<void>();
+      res.headers.contentType = ContentType.json;
+      res.write(jsonEncode({'user': {'id': 'u1'}}));
+      await res.close();
+      return;
+    }
+    if (path == '/api/libraries') {
+      res.headers.contentType = ContentType.json;
+      res.write(jsonEncode({
+        'libraries': [
+          {'id': libId, 'name': 'Audiobooks', 'mediaType': 'book'},
+        ]
+      }));
+      await res.close();
+      return;
+    }
+    if (path == '/api/libraries/$libId/items') {
+      res.headers.contentType = ContentType.json;
+      res.write(jsonEncode({'results': [item], 'total': 1}));
+      await res.close();
+      return;
+    }
+    if (path == '/api/libraries/$libId/series') {
+      res.headers.contentType = ContentType.json;
+      res.write(jsonEncode({
+        'results': [
+          {
+            'id': 'series-1',
+            'name': 'The Vita Chronicles',
+            'books': [item],
+          }
+        ],
+        'total': 1,
+      }));
+      await res.close();
+      return;
+    }
+    if (path == '/api/libraries/$libId/authors') {
+      res.headers.contentType = ContentType.json;
+      res.write(jsonEncode({
+        'results': [
+          {'id': 'author-1', 'name': 'A. Tester', 'numBooks': 1}
+        ],
+        'total': 1,
+      }));
+      await res.close();
+      return;
+    }
+    if (path == '/api/libraries/$libId/narrators') {
+      res.headers.contentType = ContentType.json;
+      res.write(jsonEncode({
+        'narrators': [
+          {'name': 'N. Reader', 'numBooks': 1}
+        ],
+      }));
+      await res.close();
+      return;
+    }
+    if (path == '/api/libraries/$libId/search') {
+      res.headers.contentType = ContentType.json;
+      res.write(jsonEncode({
+        'book': [
+          {'libraryItem': item}
+        ],
+        'series': [
+          {
+            'series': {'id': 'series-1', 'name': 'The Vita Chronicles'},
+            'books': [item],
+          }
+        ],
+        'authors': [
+          {
+            'author': {'id': 'author-1', 'name': 'A. Tester', 'numBooks': 1}
+          }
+        ],
+      }));
+      await res.close();
+      return;
+    }
+    if (path == '/api/items/$itemId' && req.method == 'GET') {
+      res.headers.contentType = ContentType.json;
+      res.write(jsonEncode(item));
+      await res.close();
+      return;
+    }
+    if (path == '/api/items/$itemId/cover') {
+      coverRequests++;
+      res.headers.contentType = ContentType.parse('image/jpeg');
+      res.add([0xFF, 0xD8, 0xFF, 0xD9]);
+      await res.close();
+      return;
+    }
+    if (path == '/api/items/$itemId/file/$ino') {
+      fileRequests++;
+      final range = req.headers.value('range');
+      if (range != null) {
+        rangeRequests++;
+        final m = RegExp(r'bytes=(\d+)-').firstMatch(range);
+        final start = int.parse(m!.group(1)!);
+        res.statusCode = 206;
+        res.headers.set('Content-Range', 'bytes $start-${audio.length - 1}/${audio.length}');
+        res.headers.contentLength = audio.length - start;
+        res.add(Uint8List.sublistView(audio, start));
+      } else {
+        res.headers.contentLength = audio.length;
+        res.add(audio);
+      }
+      await res.close();
+      return;
+    }
+    if (path == '/api/me/progress/$itemId' && req.method == 'PATCH') {
+      final body = await utf8.decodeStream(req);
+      progressPatches.add(jsonDecode(body) as Map<String, dynamic>);
+      res.statusCode = 200;
+      res.write('{}');
+      await res.close();
+      return;
+    }
+    res.statusCode = 404;
+    res.write('not found: $path');
+    await res.close();
+  }
+
+  Future<void> close() => server.close(force: true);
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  late FakeAudiobookshelf server;
+  late PrefsStore prefs;
+  late AbsApi api;
+  late DownloadManager downloads;
+  Directory? sandbox;
+
+  setUp(() async {
+    // flutter_test replaces HttpClient with a 400-returning stub; restore real
+    // sockets so we can exercise the API and streaming downloads end-to-end.
+    HttpOverrides.global = null;
+    sandbox = Directory.systemTemp.createTempSync('absorb_vita_test_');
+    prefs = FilePrefsStore('${sandbox!.path}/prefs.json');
+    server = await FakeAudiobookshelf.start();
+    api = AbsApi(prefs);
+    downloads = DownloadManager(api, dataRootOverride: sandbox!.path);
+    downloads.prepare();
+  });
+
+  tearDown(() async {
+    api.close();
+    await server.close();
+    sandbox?.deleteSync(recursive: true);
+  });
+
+  test('login, library listing, cover and progress sync', () async {
+    final res = await api.login(server.baseUrl, 'tester', 'secret');
+    expect(res['user']['accessToken'], 'valid-token');
+    expect(api.token, 'valid-token');
+    expect(api.isSignedIn, isTrue);
+    expect(server.requestPaths.first, '/login');
+
+    final libs = await api.getLibraries();
+    expect(libs.single.id, FakeAudiobookshelf.libId);
+
+    final books = await api.getLibraryItems(libs.single.id);
+    expect(books.single.title, 'The Vita Audiobook');
+    expect(books.single.tracks.single.ino, FakeAudiobookshelf.ino);
+    expect(books.single.progress?.currentTime, 7.5);
+    expect(books.single.chapters.length, 2);
+    expect(books.single.subtitle, 'A Test Story');
+    expect(books.single.narrators, ['N. Reader']);
+    expect(books.single.publisher, 'Vita Press');
+    expect(books.single.publishedYear, '2026');
+    expect(books.single.genres, ['Testing']);
+
+    final cover = await downloads.coverPath(books.single);
+    expect(cover, isNotNull);
+    expect(File(cover!).readAsBytesSync(), [0xFF, 0xD8, 0xFF, 0xD9]);
+    // Second lookup is an in-memory hit and must not touch the server.
+    expect(downloads.coverPathSync(books.single), cover);
+    expect(await downloads.coverPath(books.single), cover);
+    expect(server.coverRequests, 1);
+
+    await api.updateProgress(
+      itemId: books.single.id,
+      currentTime: 12.0,
+      duration: 42.0,
+    );
+    expect(server.progressPatches.single['currentTime'], 12.0);
+    expect(server.progressPatches.single['progress'], closeTo(12 / 42, 0.0001));
+  });
+
+  test('series and authors lists and filtered book pages', () async {
+    await api.login(server.baseUrl, 'tester', 'secret');
+    final series = await api.getLibrarySeries(FakeAudiobookshelf.libId);
+    expect(series.total, 1);
+    expect(series.series.single.id, 'series-1');
+    expect(series.series.single.name, 'The Vita Chronicles');
+    expect(series.series.single.bookCount, 1);
+    expect(series.series.single.coverItemId, FakeAudiobookshelf.itemId);
+
+    final seriesBooks = await api.getSeriesBooks(
+        FakeAudiobookshelf.libId, 'series-1');
+    expect(seriesBooks.books.single.id, FakeAudiobookshelf.itemId);
+
+    final authors = await api.getLibraryAuthors(FakeAudiobookshelf.libId);
+    expect(authors.authors.single.name, 'A. Tester');
+    expect(authors.authors.single.numBooks, 1);
+
+    final authorBooks = await api.getAuthorBooks(
+        FakeAudiobookshelf.libId, 'author-1');
+    expect(authorBooks.books.single.title, 'The Vita Audiobook');
+
+    expect(api.authorImageUrl('author-1'),
+        contains('/api/authors/author-1/image'));
+  });
+
+  test('server search groups books, series and authors; narrators work', () async {
+    await api.login(server.baseUrl, 'tester', 'secret');
+    final res = await api.searchLibrary(FakeAudiobookshelf.libId, 'vita');
+    expect(res.books.single.id, FakeAudiobookshelf.itemId);
+    expect(res.series.single.id, 'series-1');
+    expect(res.series.single.bookCount, 1);
+    expect(res.authors.single.name, 'A. Tester');
+
+    final narrators = await api.getLibraryNarrators(FakeAudiobookshelf.libId);
+    expect(narrators.single.name, 'N. Reader');
+    expect(narrators.single.numBooks, 1);
+    final nbooks =
+        await api.getNarratorBooks(FakeAudiobookshelf.libId, 'N. Reader');
+    expect(nbooks.books.single.id, FakeAudiobookshelf.itemId);
+  });
+
+  test('bad credentials give a readable error', () async {
+    await expectLater(
+      api.login(server.baseUrl, 'tester', 'wrong'),
+      throwsA(isA<AbsApiException>().having((e) => e.statusCode, 'status', 401)),
+    );
+  });
+
+  test('reverse-proxy path prefix is kept on every request', () async {
+    final base = '${server.baseUrl}/abs';
+    // Also exercises URL normalization: trailing slash and a scheme typed
+    // after the prefilled one.
+    await api.login('http://$base/', 'tester', 'secret');
+    expect(api.baseUrl, base);
+    final libs = await api.getLibraries();
+    final books = await api.getLibraryItems(libs.single.id);
+    expect(api.coverUrl(books.single.id), startsWith('$base/api/items/'));
+    expect(api.fileUrl(books.single.id, books.single.tracks.single),
+        startsWith('$base/api/items/'));
+    expect(await downloads.coverPath(books.single), isNotNull);
+    expect(server.requestPaths.every((p) => p.startsWith('/abs/')), isTrue,
+        reason: server.requestPaths.toString());
+  });
+
+  test('expired access token is refreshed and the request retried', () async {
+    await api.login(server.baseUrl, 'tester', 'secret');
+    expect(api.refreshToken, 'valid-refresh');
+    // Force the server to reject the current access token while the refresh
+    // token remains good: point the client at a token the fake rejects.
+    api.token = 'expired-token';
+    final libs = await api.getLibraries();
+    expect(libs.single.id, FakeAudiobookshelf.libId);
+    expect(api.token, 'refreshed-token');
+    expect(api.refreshToken, 'refreshed-refresh');
+    expect(server.requestPaths, contains('/auth/refresh'));
+  });
+
+  test('download streams to disk and resumes from a partial .part file', () async {
+    await api.login(server.baseUrl, 'tester', 'secret');
+    final book = await api.getItem(FakeAudiobookshelf.itemId);
+
+    // Simulate an interrupted download: 100 KiB already on disk.
+    final entry = DownloadEntry(
+      itemId: book.id,
+      trackIndex: 1,
+      title: 'Part 1',
+      filename: '001_track1.mp3',
+      path: '${downloads.downloadDir}/001_track1.mp3',
+      ino: FakeAudiobookshelf.ino,
+      totalBytes: book.tracks.single.size,
+      duration: 42.0,
+      mimeType: 'audio/mpeg',
+    );
+    final part = File('${entry.path}.part');
+    part.writeAsBytesSync(Uint8List.sublistView(server.audio, 0, 100000));
+    downloads.entries.add(entry);
+    downloads.enqueueBook(book);
+    final queued = downloads.entryForTrack(book.id, 1)!;
+
+    // Wait for the queue to drain.
+    final deadline = DateTime.now().add(const Duration(seconds: 20));
+    while (downloads.active != null && DateTime.now().isBefore(deadline)) {
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    }
+
+    expect(queued.completed, isTrue, reason: 'error=${queued.error}');
+    expect(File(queued.path).existsSync(), isTrue);
+    expect(File(queued.path).readAsBytesSync(), equals(server.audio));
+    expect(server.rangeRequests, greaterThanOrEqualTo(1));
+    expect(downloads.isDownloaded(book), isTrue);
+    expect(downloads.downloadedTracks(book.id).single.path, queued.path);
+  });
+}
