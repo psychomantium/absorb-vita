@@ -99,6 +99,27 @@
     .card p { margin: 0; color: var(--muted); font-size: .92rem; }
     .card .ico { font-size: 1.3rem; margin-bottom: .55rem; }
 
+    .cheat { display: grid; grid-template-columns: repeat(2, 1fr); gap: 1rem; }
+    .cheat-card {
+      background: linear-gradient(180deg, rgba(16, 22, 29, .95), rgba(13, 18, 24, .95));
+      border: 1px solid var(--border); border-radius: var(--radius); padding: 1.1rem 1.25rem;
+    }
+    .cheat-card h3 { margin: 0 0 .55rem; font-size: 1rem; color: var(--mint); }
+    .cheat-row {
+      display: flex; align-items: baseline; gap: .7rem; padding: .38rem 0;
+      border-bottom: 1px solid rgba(30, 42, 56, .65); font-size: .88rem;
+    }
+    .cheat-row:last-child { border-bottom: 0; }
+    .keys {
+      flex: 0 0 128px; color: var(--blue); font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-weight: 700; font-size: .78rem; line-height: 1.35;
+    }
+    .cheat-row .what { color: #cbd5e1; }
+    .cheat-card .tip { margin: .5rem 0 0; color: var(--muted); font-size: .8rem; }
+    @media (max-width: 820px) {
+      .cheat { grid-template-columns: 1fr; }
+    }
+
     .steps { display: grid; grid-template-columns: repeat(2, 1fr); gap: 1rem; }
     .step { border: 1px solid var(--border); border-radius: var(--radius); padding: 1.15rem 1.25rem; background: rgba(16, 22, 29, .65); }
     .step .n {
@@ -144,6 +165,7 @@
       </a>
       <nav>
         <a href="#features">Features</a>
+        <a href="#cheatsheet">Cheat sheet</a>
         <a href="#streaming">Streaming tips</a>
         <a href="#install">Install</a>
         <a href="#build">Build</a>
@@ -242,6 +264,80 @@
             <div class="ico">🕹️</div>
             <h3>Vita-first controls</h3>
             <p>D-pad, left stick, face buttons, and front/rear touch all work. Playback stays simple with large, readable screens.</p>
+          </article>
+        </div>
+      </section>
+
+      <section id="cheatsheet">
+        <h2 class="section-title">Cheat sheet</h2>
+        <p class="section-sub">Quick controls and shortcuts for getting around Absorb Vita. Touch, D-pad / left stick, and face buttons all work.</p>
+        <div class="cheat">
+          <article class="cheat-card">
+            <h3>Library &amp; navigation</h3>
+            <div class="cheat-row"><span class="keys">D-pad / stick</span><span class="what">Move focus</span></div>
+            <div class="cheat-row"><span class="keys">✕</span><span class="what">Open / activate</span></div>
+            <div class="cheat-row"><span class="keys">○</span><span class="what">Go back / close</span></div>
+            <div class="cheat-row"><span class="keys">L / R</span><span class="what">Switch library; with one library, R loads more</span></div>
+            <div class="cheat-row"><span class="keys">△</span><span class="what">Sort &amp; filter sheet (Books view)</span></div>
+            <div class="cheat-row"><span class="keys">□</span><span class="what">Refresh library / current list</span></div>
+            <div class="cheat-row"><span class="keys">SELECT</span><span class="what">Open Downloads</span></div>
+            <div class="cheat-row"><span class="keys">START</span><span class="what">Open Player (if a book is loaded)</span></div>
+            <div class="cheat-row"><span class="keys">Bottom tabs</span><span class="what">Library · Downloads · Player · Settings</span></div>
+            <div class="cheat-row"><span class="keys">Top views</span><span class="what">Books · Series · Authors · Narrators</span></div>
+          </article>
+
+          <article class="cheat-card">
+            <h3>Book details &amp; downloads</h3>
+            <div class="cheat-row"><span class="keys">START</span><span class="what">Play / stream audio (if the book has tracks)</span></div>
+            <div class="cheat-row"><span class="keys">□</span><span class="what">Download / pause / resume audio; on ebook-only items, open the reader</span></div>
+            <div class="cheat-row"><span class="keys">✕ on buttons</span><span class="what">Play · Download · Pause · Resume · Delete · Read · Refresh</span></div>
+            <div class="cheat-row"><span class="keys">Read button</span><span class="what">Fetch CBZ/ZIP/EPUB to the card, then open the reader</span></div>
+            <div class="cheat-row"><span class="keys">Downloads screen</span><span class="what">Top-right pause/resume all; trash/cancel removes a file</span></div>
+            <p class="tip">Audio defaults to <code>ux0:music/Audiobooks/&lt;book&gt;/</code>. Ebooks/comics go to <code>ux0:data/ABSOR0001/ebooks/</code>. Interrupted downloads resume from <code>.part</code> files.</p>
+          </article>
+
+          <article class="cheat-card">
+            <h3>Player</h3>
+            <div class="cheat-row"><span class="keys">START</span><span class="what">Play / pause</span></div>
+            <div class="cheat-row"><span class="keys">L / R</span><span class="what">Skip −30 s / +30 s</span></div>
+            <div class="cheat-row"><span class="keys">△</span><span class="what">Previous chapter</span></div>
+            <div class="cheat-row"><span class="keys">□</span><span class="what">Next chapter</span></div>
+            <div class="cheat-row"><span class="keys">SELECT</span><span class="what">Chapter list</span></div>
+            <div class="cheat-row"><span class="keys">Touch</span><span class="what">Seek bar and on-screen buttons</span></div>
+            <div class="cheat-row"><span class="keys">On-screen</span><span class="what">Sync now · Chapters · Bookmarks · Sleep · Stop</span></div>
+            <p class="tip">Sleep timer can use a countdown or “chapter end”. Progress syncs every ~20 s and queues offline if the server is unreachable.</p>
+          </article>
+
+          <article class="cheat-card">
+            <h3>Manga &amp; ebook reader</h3>
+            <div class="cheat-row"><span class="keys">Swipe</span><span class="what">Turn pages (direction follows Horizontal / Vertical mode)</span></div>
+            <div class="cheat-row"><span class="keys">D-pad / L / R</span><span class="what">Previous / next page</span></div>
+            <div class="cheat-row"><span class="keys">△</span><span class="what">Toggle Horizontal swipe / Vertical scroll</span></div>
+            <div class="cheat-row"><span class="keys">□</span><span class="what">Toggle RTL / LTR page direction (comics)</span></div>
+            <div class="cheat-row"><span class="keys">Toolbar</span><span class="what">Horizontal/Vertical and LTR/RTL buttons</span></div>
+            <div class="cheat-row"><span class="keys">Formats</span><span class="what">CBZ, ZIP, EPUB supported · PDF / CBR not supported yet</span></div>
+            <p class="tip">Your last page and view mode are saved per book. CBZ pages are read one at a time from the archive to keep RAM low.</p>
+          </article>
+
+          <article class="cheat-card">
+            <h3>Settings &amp; storage</h3>
+            <div class="cheat-row"><span class="keys">Download folder</span><span class="what">Change folder (presets or custom path) · Move existing downloads</span></div>
+            <div class="cheat-row"><span class="keys">Sync &amp; refresh</span><span class="what">Flush queued progress and reload libraries</span></div>
+            <div class="cheat-row"><span class="keys">Custom CA</span><span class="what">Enable/disable <code>ux0:data/ABSOR0001/ca.pem</code> for self-signed HTTPS</span></div>
+            <div class="cheat-row"><span class="keys">Auto-dim</span><span class="what">Choose idle timeout; any input wakes the screen</span></div>
+            <div class="cheat-row"><span class="keys">About</span><span class="what">Licenses &amp; notices · button help · disclaimer</span></div>
+            <div class="cheat-row"><span class="keys">Data root</span><span class="what"><code>ux0:data/ABSOR0001/</code> (manifests, caches, prefs, ebooks)</span></div>
+          </article>
+
+          <article class="cheat-card">
+            <h3>Formats &amp; streaming at a glance</h3>
+            <div class="cheat-row"><span class="keys">MP3</span><span class="what">Progressive stream or offline</span></div>
+            <div class="cheat-row"><span class="keys">M4A / M4B / MP4 (AAC)</span><span class="what">Progressive if faststart; otherwise downloads first</span></div>
+            <div class="cheat-row"><span class="keys">FLAC</span><span class="what">Progressive stream or offline (software decoder)</span></div>
+            <div class="cheat-row"><span class="keys">OGG Vorbis</span><span class="what">Plays after download completes (software decoder)</span></div>
+            <div class="cheat-row"><span class="keys">WAV</span><span class="what">Plays after download completes</span></div>
+            <div class="cheat-row"><span class="keys">Unsupported</span><span class="what">OGG Opus, ALAC, WMA, PDF, CBR</span></div>
+            <p class="tip">M4B/M4A files with the <code>moov</code> index at the end can be losslessly remuxed with ffmpeg to stream immediately — see <a href="#streaming">Streaming tips</a>.</p>
           </article>
         </div>
       </section>
