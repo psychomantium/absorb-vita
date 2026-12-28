@@ -44,15 +44,32 @@ class AbsVitaApp extends StatefulWidget {
   State<AbsVitaApp> createState() => _AbsVitaAppState();
 }
 
-class _AbsVitaAppState extends State<AbsVitaApp> {
+class _AbsVitaAppState extends State<AbsVitaApp> with WidgetsBindingObserver {
   AbsAppState? _app;
   bool _failed = false;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     // After the first frame, so start-up I/O can never delay it.
     WidgetsBinding.instance.addPostFrameCallback((_) => _boot());
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      final app = _app;
+      if (app != null && app.api.isSignedIn) {
+        unawaited(app.refreshProgress());
+      }
+    }
   }
 
   Future<void> _boot() async {

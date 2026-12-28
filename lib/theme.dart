@@ -27,14 +27,16 @@ class VitaTheme {
           color: const Color(0xFF171B22),
           elevation: 0,
           margin: EdgeInsets.zero,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
         ),
         filledButtonTheme: FilledButtonThemeData(
           style: FilledButton.styleFrom(
             backgroundColor: const Color(0xFF6EE7B7),
             foregroundColor: const Color(0xFF042018),
             minimumSize: const Size(120, 44),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+            shape:
+                RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
           ),
         ),
         outlinedButtonTheme: OutlinedButtonThemeData(
@@ -42,7 +44,8 @@ class VitaTheme {
             foregroundColor: const Color(0xFFF3F4F6),
             side: const BorderSide(color: Color(0xFF3A4354)),
             minimumSize: const Size(100, 44),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+            shape:
+                RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
           ),
         ),
         inputDecorationTheme: InputDecorationTheme(
@@ -52,7 +55,8 @@ class VitaTheme {
             borderRadius: BorderRadius.circular(10),
             borderSide: const BorderSide(color: Color(0xFF3A4354)),
           ),
-          contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          contentPadding:
+              const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
         ),
         focusColor: const Color(0x556EE7B7),
         visualDensity: VisualDensity.compact,

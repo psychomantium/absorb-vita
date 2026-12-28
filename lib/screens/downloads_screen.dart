@@ -40,8 +40,7 @@ class DownloadsScreen extends StatelessWidget {
               ),
             );
           }
-          final sorted = [...entries]
-            ..sort((a, b) {
+          final sorted = [...entries]..sort((a, b) {
               if (a.completed != b.completed) return a.completed ? 1 : -1;
               return a.title.compareTo(b.title);
             });
@@ -54,7 +53,8 @@ class DownloadsScreen extends StatelessWidget {
                     downloads.statusMessage!,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 12, color: Color(0xFF93C5FD)),
+                    style:
+                        const TextStyle(fontSize: 12, color: Color(0xFF93C5FD)),
                   ),
                 ),
               Expanded(
@@ -88,7 +88,9 @@ class DownloadsScreen extends StatelessWidget {
                                     e.title,
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                                    style: const TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w600),
                                   ),
                                   const SizedBox(height: 4),
                                   VitaBar(
@@ -106,7 +108,8 @@ class DownloadsScreen extends StatelessWidget {
                                             '${e.error != null ? ' • ${e.error}' : ''}',
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(fontSize: 11, color: Color(0xFF8E9AAE)),
+                                    style: const TextStyle(
+                                        fontSize: 11, color: Color(0xFF8E9AAE)),
                                   ),
                                 ],
                               ),
@@ -115,7 +118,8 @@ class DownloadsScreen extends StatelessWidget {
                             if (e.completed)
                               IconButton(
                                 tooltip: 'Delete file',
-                                icon: const Icon(Icons.delete_outline, size: 19),
+                                icon:
+                                    const Icon(Icons.delete_outline, size: 19),
                                 onPressed: () {
                                   downloads.cancel(e);
                                   if (app.player.book?.id == e.itemId) {

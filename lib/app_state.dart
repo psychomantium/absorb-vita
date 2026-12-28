@@ -103,6 +103,14 @@ class AbsAppState extends ChangeNotifier {
   List<AbsBook> continueBooks = const [];
   int _continueGeneration = 0;
 
+  /// Server listening progress keyed by library item id. Library list
+  /// responses omit progress, so it is fetched from /api/me/progress and
+  /// merged into books client-side (and updated as we listen).
+  Map<String, AbsProgress> _progressMap = {};
+  bool _progressLoaded = false;
+  bool _progressRefreshing = false;
+  Timer? _progressTimer;
+
   BookSort sort = BookSort.recentlyAdded;
   bool sortDesc = true;
   BookFilter filter = BookFilter.all;
@@ -134,6 +142,24 @@ class AbsAppState extends ChangeNotifier {
       ebooks = EbookStore(api, root);
       pending = PendingProgress(prefs);
       player = VitaPlayer(api, downloads, pending, prefs);
+      // Keep the library/Continue shelf in step with local playback and with
+      // progress coming from other Audiobookshelf apps on the server.
+      player.onProgressUpdate = (itemId, currentTime, duration, isFinished) {
+        final old = _progressMap[itemId];
+        _setBookProgress(
+          itemId,
+          AbsProgress(
+            id: old?.id ?? itemId,
+            currentTime: currentTime,
+            duration: duration,
+            progress:
+                duration > 0 ? (currentTime / duration).clamp(0.0, 1.0) : 0.0,
+            isFinished: isFinished,
+            lastUpdate: DateTime.now().millisecondsSinceEpoch,
+          ),
+          persist: false,
+        );
+      };
       screenDim = ScreenDimController(prefs);
       unawaited(screenDim.start());
       bookmarks = BookmarkStore(prefs);
@@ -163,6 +189,14 @@ class AbsAppState extends ChangeNotifier {
       // Automatic update check runs in the background after startup and is
       // throttled to once per 24 hours. Failures never affect the app.
       unawaited(updates.autoCheck());
+      // Periodically pick up listening-progress changes made in other
+      // Audiobookshelf apps while this screen stays open.
+      _progressTimer?.cancel();
+      _progressTimer = Timer.periodic(const Duration(minutes: 2), (_) {
+        if (initialized && online && api.isSignedIn && !busy) {
+          unawaited(refreshProgress());
+        }
+      });
     } catch (e, stack) {
       fatalError = '$e';
       BootLog.error('init', e, stack);
@@ -318,6 +352,8 @@ class AbsAppState extends ChangeNotifier {
     _items.clear();
     continueBooks = const [];
     _continueGeneration++;
+    _progressMap = {};
+    _progressLoaded = false;
     searchQuery = '';
     authError = null;
     message = null;
@@ -340,6 +376,7 @@ class AbsAppState extends ChangeNotifier {
         if (idx >= 0) selectedLibrary = idx;
       }
       if (selectedLibrary >= libraries.length) selectedLibrary = 0;
+      await refreshProgress(refreshShelf: false);
       _saveCachedLibraries();
       for (final lib in libraries) {
         await loadItems(lib.id, silent: true);
@@ -385,10 +422,11 @@ class AbsAppState extends ChangeNotifier {
         filter: filter.serverFilter,
       );
       if (gen != _loadGeneration) return;
+      final merged = [for (final b in books) _withProgress(b)];
       if (more) {
-        _items[libraryId] = [...?_items[libraryId], ...books];
+        _items[libraryId] = [...?_items[libraryId], ...merged];
       } else {
-        _items[libraryId] = books;
+        _items[libraryId] = merged;
       }
       _pages[libraryId] = page + 1;
       _hasMore[libraryId] = books.length >= _pageSize;
@@ -438,7 +476,7 @@ class AbsAppState extends ChangeNotifier {
         filter: _encodedProgressFilter('in-progress'),
       );
       if (gen != _continueGeneration) return;
-      final list = res.books.where((b) {
+      final list = res.books.map(_withProgress).where((b) {
         final p = b.progress;
         return p != null && !p.isFinished && p.progress > 0;
       }).toList()
@@ -483,7 +521,98 @@ class AbsAppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<AbsBook> fetchBook(String itemId) async => api.getItem(itemId);
+  /// Fetch all server-side listening progress and merge it into cached books
+  /// and the Continue shelf. Called on startup/refresh, after returning from a
+  /// book or player, and when the app resumes; failures are non-fatal so
+  /// offline browsing keeps working.
+  Future<void> refreshProgress({bool refreshShelf = true}) async {
+    if (!api.isSignedIn || _progressRefreshing) return;
+    _progressRefreshing = true;
+    try {
+      final map = await api.getAllMediaProgress();
+      _progressMap = map;
+      _progressLoaded = true;
+      _applyProgressToItems();
+      if (refreshShelf && online) unawaited(loadContinueBooks());
+    } catch (e) {
+      BootLog.write('progress refresh: $e');
+    } finally {
+      _progressRefreshing = false;
+    }
+  }
+
+  @override
+  void dispose() {
+    _progressTimer?.cancel();
+    updates.removeListener(notifyListeners);
+    super.dispose();
+  }
+
+  AbsBook _withProgress(AbsBook b) {
+    if (_progressLoaded) return b.copyWithProgress(_progressMap[b.id]);
+    final p = _progressMap[b.id] ?? b.progress;
+    return p == null ? b : b.copyWithProgress(p);
+  }
+
+  void _applyProgressToItems() {
+    for (final key in _items.keys.toList()) {
+      _items[key] = [
+        for (final b in _items[key]!) b.copyWithProgress(_progressMap[b.id]),
+      ];
+    }
+    continueBooks = [
+      for (final b in continueBooks) b.copyWithProgress(_progressMap[b.id]),
+    ];
+    _saveCachedLibraries();
+    notifyListeners();
+  }
+
+  void _setBookProgress(String itemId, AbsProgress? progress,
+      {bool persist = true}) {
+    if (progress == null) {
+      _progressMap.remove(itemId);
+    } else {
+      _progressMap[itemId] = progress;
+    }
+    var changed = false;
+    for (final key in _items.keys.toList()) {
+      final list = _items[key]!;
+      final idx = list.indexWhere((b) => b.id == itemId);
+      if (idx >= 0) {
+        changed = true;
+        final updated = [...list];
+        updated[idx] = list[idx].copyWithProgress(progress);
+        _items[key] = updated;
+      }
+    }
+    final ci = continueBooks.indexWhere((b) => b.id == itemId);
+    if (ci >= 0) {
+      final updated = [...continueBooks];
+      final keep = progress != null &&
+          !progress.isFinished &&
+          progress.progress > 0.0001;
+      if (keep) {
+        updated[ci] = continueBooks[ci].copyWithProgress(progress);
+        continueBooks = updated;
+      } else {
+        updated.removeAt(ci);
+        continueBooks = updated;
+      }
+      changed = true;
+    }
+    if (changed) {
+      if (persist) _saveCachedLibraries();
+      notifyListeners();
+    }
+  }
+
+  Future<AbsBook> fetchBook(String itemId) async {
+    final b = await api.getItem(itemId);
+    // Opening a book is often how we first learn about progress made in
+    // another app; push it into the cached library immediately.
+    _setBookProgress(itemId, b.progress);
+    return b;
+  }
 
   void selectLibrary(int index) {
     if (index < 0 || index >= libraries.length) return;
@@ -568,10 +697,12 @@ class AbsAppState extends ChangeNotifier {
           .map(AbsLibrary.fromJson)
           .toList();
       _items.clear();
+      _progressMap = {};
+      _progressLoaded = false;
       ((data['items'] as Map<String, dynamic>?) ?? {}).forEach((k, raw) {
         if (raw is! List) return;
         _items[k] = raw.whereType<Map<String, dynamic>>().map((m) {
-          return AbsBook.fromJson({
+          final book = AbsBook.fromJson({
             'id': m['id'],
             'libraryId': m['libraryId'],
             'media': {
@@ -607,6 +738,10 @@ class AbsAppState extends ChangeNotifier {
             'updatedAt': m['updatedAt'],
             if (m['progress'] != null) 'userMediaProgress': m['progress'],
           });
+          if (book.progress != null) {
+            _progressMap[book.id] = book.progress!;
+          }
+          return book;
         }).toList();
       });
     } catch (e) {

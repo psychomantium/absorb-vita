@@ -230,6 +230,24 @@ class FakeAudiobookshelf {
       await res.close();
       return;
     }
+    if (path == '/api/me/progress') {
+      res.headers.contentType = ContentType.json;
+      res.write(jsonEncode({
+        'mediaProgress': [
+          {
+            'id': 'progress-1',
+            'libraryItemId': itemId,
+            'currentTime': 12.5,
+            'duration': 42.0,
+            'progress': 12.5 / 42.0,
+            'isFinished': false,
+            'lastUpdate': 1700000001000,
+          }
+        ]
+      }));
+      await res.close();
+      return;
+    }
     if (path == '/api/items/$itemId' && req.method == 'GET') {
       res.headers.contentType = ContentType.json;
       res.write(jsonEncode(item));
@@ -363,6 +381,16 @@ void main() {
     );
     expect(server.progressPatches.single['currentTime'], 12.0);
     expect(server.progressPatches.single['progress'], closeTo(12 / 42, 0.0001));
+
+    // Library list items omit user progress; it is fetched from /api/me/progress
+    // and merged onto books client-side.
+    final allProgress = await api.getAllMediaProgress();
+    expect(allProgress[books.single.id]?.currentTime, 12.5);
+    expect(allProgress[books.single.id]?.isFinished, isFalse);
+    final withProgress =
+        books.single.copyWithProgress(allProgress[books.single.id]);
+    expect(withProgress.progress?.currentTime, 12.5);
+    expect(withProgress.title, books.single.title);
   });
 
   test('series and authors lists and filtered book pages', () async {

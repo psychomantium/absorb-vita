@@ -4,6 +4,24 @@ Notable changes and development history for Absorb Vita.
 The README keeps the current usage/install details; older release
 notes and technical background live here.
 
+## What is in v1.21
+
+- **Cross-app listening progress fix**:
+  - Library list responses from Audiobookshelf do not contain user progress;
+    the app now fetches `GET /api/me/progress` and merges it onto every book.
+  - Progress now shows on library tiles, drives the **In Progress** filter and
+    **Progress** sort, and powers the **Continue listening** shelf (including
+    progress updated by other Audiobookshelf apps).
+  - Progress is refreshed on startup, manual refresh, app resume, after
+    returning from a book, and every 2 minutes while the library is open.
+  - Local playback updates the library/Continue shelf immediately when
+    playback syncs (every ~20 s / pause / seek / finish), even if the server
+    request is retried later offline.
+  - Opening a book (`GET /api/items/:id?include=progress`) also updates the
+    cached library immediately.
+  - Includes the v1.20 automatic update checker, so v1.20 installs detect and
+    download v1.21 automatically.
+
 ## What is in v1.20
 
 - **Automatic update checks**:

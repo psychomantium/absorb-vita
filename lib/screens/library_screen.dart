@@ -79,12 +79,16 @@ class _LibraryScreenState extends State<LibraryScreen> {
     }
   }
 
-  void _openBook(BuildContext context, AbsBook book) {
-    Navigator.of(context).push(
+  Future<void> _openBook(BuildContext context, AbsBook book) async {
+    await Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => BookDetailScreen(itemId: book.id, initialBook: book),
       ),
     );
+    if (!context.mounted) return;
+    // Progress may have changed while listening/reading (or from another
+    // Audiobookshelf app); ask the server now that we're back on the library.
+    unawaited(context.read<AbsAppState>().refreshProgress());
   }
 
   void _showSortSheet(BuildContext context, AbsAppState app) {

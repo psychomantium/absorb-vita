@@ -1,7 +1,7 @@
 name: absorb_vita
 description: Audiobookshelf client for PlayStation Vita with offline downloads.
 publish_to: 'none'
-version: 1.20.0+20
+version: 1.21.0+21
 
 environment:
   sdk: '>=3.5.0 <4.0.0'

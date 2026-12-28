@@ -120,8 +120,8 @@ class _LibrarySearchViewState extends State<LibrarySearchView> {
       return Center(
         child: Padding(
           padding: const EdgeInsets.all(20),
-          child: Text(_error!,
-              style: const TextStyle(color: Color(0xFFFFB4AB))),
+          child:
+              Text(_error!, style: const TextStyle(color: Color(0xFFFFB4AB))),
         ),
       );
     }

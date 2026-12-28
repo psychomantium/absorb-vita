@@ -671,6 +671,26 @@ class AbsApi {
     return (books: books, series: series, authors: authors);
   }
 
+  /// All listening progress for the signed-in user, keyed by library item id.
+  /// Audiobookshelf library list endpoints do not embed user progress, so the
+  /// client fetches `/api/me/progress` and merges it onto books itself.
+  Future<Map<String, AbsProgress>> getAllMediaProgress() async {
+    final data = await _json('GET', '/api/me/progress');
+    final rawList = data['mediaProgress'];
+    final out = <String, AbsProgress>{};
+    if (rawList is List) {
+      for (final raw in rawList) {
+        if (raw is! Map) continue;
+        final map = Map<String, dynamic>.from(raw);
+        final itemId = map['libraryItemId'];
+        if (itemId is String && itemId.isNotEmpty) {
+          out[itemId] = AbsProgress.fromJson(map);
+        }
+      }
+    }
+    return out;
+  }
+
   Future<AbsBook> getItem(String itemId) async {
     final data = await _json(
       'GET',

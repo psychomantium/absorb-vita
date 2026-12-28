@@ -22,8 +22,7 @@ class _SignInScreenState extends State<SignInScreen> {
   void initState() {
     super.initState();
     final app = context.read<AbsAppState>();
-    final initialUrl =
-        app.api.baseUrl.isNotEmpty ? app.api.baseUrl : 'http://';
+    final initialUrl = app.api.baseUrl.isNotEmpty ? app.api.baseUrl : 'http://';
     _urlController.value = TextEditingValue(
       text: initialUrl,
       selection: TextSelection.collapsed(offset: initialUrl.length),
@@ -61,7 +60,9 @@ class _SignInScreenState extends State<SignInScreen> {
   Widget build(BuildContext context) {
     final app = context.watch<AbsAppState>();
     return Scaffold(
-      appBar: const VitaHeader(title: 'Absorb Vita', subtitle: 'Audiobookshelf for PlayStation Vita'),
+      appBar: const VitaHeader(
+          title: 'Absorb Vita',
+          subtitle: 'Audiobookshelf for PlayStation Vita'),
       body: Center(
         child: SizedBox(
           width: 660,
@@ -70,7 +71,8 @@ class _SignInScreenState extends State<SignInScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const Icon(Icons.headphones, size: 44, color: Color(0xFF6EE7B7)),
+                const Icon(Icons.headphones,
+                    size: 44, color: Color(0xFF6EE7B7)),
                 const SizedBox(height: 10),
                 const Text(
                   'Sign in to your server',
@@ -100,8 +102,11 @@ class _SignInScreenState extends State<SignInScreen> {
                     suffixIcon: _tokenMode
                         ? null
                         : IconButton(
-                            icon: Icon(_obscure ? Icons.visibility : Icons.visibility_off),
-                            onPressed: () => setState(() => _obscure = !_obscure),
+                            icon: Icon(_obscure
+                                ? Icons.visibility
+                                : Icons.visibility_off),
+                            onPressed: () =>
+                                setState(() => _obscure = !_obscure),
                           ),
                   ),
                   onSubmitted: (_) => _submit(),
@@ -112,7 +117,9 @@ class _SignInScreenState extends State<SignInScreen> {
                     TextButton.icon(
                       onPressed: () => setState(() => _tokenMode = !_tokenMode),
                       icon: const Icon(Icons.key, size: 16),
-                      label: Text(_tokenMode ? 'Use username + password' : 'Use an API token instead'),
+                      label: Text(_tokenMode
+                          ? 'Use username + password'
+                          : 'Use an API token instead'),
                     ),
                     const Spacer(),
                     if (app.busy)
@@ -139,7 +146,8 @@ class _SignInScreenState extends State<SignInScreen> {
                     ),
                     child: Text(
                       app.authError!,
-                      style: const TextStyle(color: Color(0xFFFFD5D8), fontSize: 13),
+                      style: const TextStyle(
+                          color: Color(0xFFFFD5D8), fontSize: 13),
                     ),
                   ),
                 ],

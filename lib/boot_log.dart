@@ -37,7 +37,8 @@ class BootLog {
     write('$where: $error');
     if (stack != null) {
       final text = stack.toString();
-      write('$where stack: ${text.length > 600 ? text.substring(0, 600) : text}');
+      write(
+          '$where stack: ${text.length > 600 ? text.substring(0, 600) : text}');
     }
   }
 }

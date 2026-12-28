@@ -133,8 +133,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
                   padding: const EdgeInsets.only(top: 6),
                   child: Text(
                     player.error!,
-                    style: const TextStyle(
-                        fontSize: 12, color: Color(0xFFFFB4AB)),
+                    style:
+                        const TextStyle(fontSize: 12, color: Color(0xFFFFB4AB)),
                   ),
                 ),
               if (player.buffering != null)
@@ -144,8 +144,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
                     player.buffering!,
                     maxLines: 2,
                     textAlign: TextAlign.center,
-                    style: const TextStyle(
-                        fontSize: 12, color: Color(0xFF93C5FD)),
+                    style:
+                        const TextStyle(fontSize: 12, color: Color(0xFF93C5FD)),
                   ),
                 ),
               if (player.sleepLabel != null)
@@ -213,7 +213,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
                               child:
                                   CircularProgressIndicator(strokeWidth: 2.5),
                             )
-                          : Icon(player.playing ? Icons.pause : Icons.play_arrow,
+                          : Icon(
+                              player.playing ? Icons.pause : Icons.play_arrow,
                               size: 34),
                     ),
                   ),
@@ -239,8 +240,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
                     label: const Text('Chapters'),
                   ),
                   OutlinedButton.icon(
-                    onPressed: () =>
-                        _showBookmarks(context, app, book, player),
+                    onPressed: () => _showBookmarks(context, app, book, player),
                     icon: const Icon(Icons.bookmark_border, size: 18),
                     label: const Text('Bookmarks'),
                   ),
@@ -396,8 +396,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
                               tooltip: 'Delete bookmark',
                               icon: const Icon(Icons.delete_outline, size: 18),
                               onPressed: () async {
-                                await app.bookmarks.remove(
-                                    book.id, m.createdAt);
+                                await app.bookmarks
+                                    .remove(book.id, m.createdAt);
                                 setSheetState(() {});
                               },
                             ),
@@ -471,8 +471,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
                     ? const Color(0xFF6EE7B7)
                     : const Color(0xFF8E9AAE),
               ),
-              title: const Text('End of chapter',
-                  style: TextStyle(fontSize: 14)),
+              title:
+                  const Text('End of chapter', style: TextStyle(fontSize: 14)),
               subtitle: const Text('Pauses when the current chapter finishes',
                   style: TextStyle(fontSize: 11)),
               onTap: () {
@@ -514,8 +514,7 @@ class _SeekBarState extends State<_SeekBar> {
         final width = constraints.maxWidth;
         return GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onTapUp: (d) =>
-              widget.onSeek(_fraction(d.localPosition.dx, width)),
+          onTapUp: (d) => widget.onSeek(_fraction(d.localPosition.dx, width)),
           onHorizontalDragStart: (d) =>
               setState(() => _drag = _fraction(d.localPosition.dx, width)),
           onHorizontalDragUpdate: (d) =>

@@ -282,7 +282,12 @@ class AuthorsTab extends StatefulWidget {
 
 class _AuthorsTabState extends State<AuthorsTab> {
   static const _pageSize = 100;
-  static const _modes = ['Name A–Z', 'Name Z–A', 'Most books', 'Recently added'];
+  static const _modes = [
+    'Name A–Z',
+    'Name Z–A',
+    'Most books',
+    'Recently added'
+  ];
 
   final List<AbsAuthor> _authors = [];
   int _mode = 0;
@@ -480,8 +485,7 @@ class _AuthorRowState extends State<_AuthorRow> {
             MaterialPageRoute(
               builder: (_) => BookListScreen(
                 title: a.name,
-                subtitle:
-                    '${a.numBooks > 0 ? "${a.numBooks} books" : "Books"}',
+                subtitle: '${a.numBooks > 0 ? "${a.numBooks} books" : "Books"}',
                 loadPage: (page) => app.api.getAuthorBooks(
                   widget.libraryId,
                   a.id,
@@ -603,13 +607,13 @@ class _NarratorsTabState extends State<NarratorsTab> {
     final list = [..._all];
     switch (_mode) {
       case 1:
-        list.sort((a, b) =>
-            b.name.toLowerCase().compareTo(a.name.toLowerCase()));
+        list.sort(
+            (a, b) => b.name.toLowerCase().compareTo(a.name.toLowerCase()));
       case 2:
         list.sort((a, b) => b.numBooks.compareTo(a.numBooks));
       default:
-        list.sort((a, b) =>
-            a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+        list.sort(
+            (a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
     }
     return list;
   }

@@ -47,6 +47,12 @@ class VitaPlayer extends ChangeNotifier {
   double _lastSyncedSeconds = -1;
   int _playToken = 0;
 
+  /// Called whenever playback progress is about to be saved (locally and to
+  /// Audiobookshelf). Lets the app update library tiles and Continue shelf.
+  void Function(
+          String itemId, double currentTime, double duration, bool isFinished)?
+      onProgressUpdate;
+
   // Sleep timer: either a wall-clock time or a book position (chapter end).
   DateTime? _sleepAt;
   int? _sleepMinutes;
@@ -835,6 +841,7 @@ class VitaPlayer extends ChangeNotifier {
     if (!isFinished && sec < 1) return;
     if (!isFinished && (sec - _lastSyncedSeconds).abs() < 5) return;
     _lastSyncedSeconds = sec;
+    onProgressUpdate?.call(b.id, sec, dur, isFinished);
     try {
       await prefs.setString(_posKey(b.id), sec.toStringAsFixed(1));
     } catch (e) {

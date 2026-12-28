@@ -325,6 +325,32 @@ class AbsBook {
     return chapters.isEmpty ? null : chapters.first;
   }
 
+  /// Copy with fresh server/local listening progress, keeping all metadata.
+  AbsBook copyWithProgress(AbsProgress? newProgress) => AbsBook(
+        id: id,
+        libraryId: libraryId,
+        title: title,
+        subtitle: subtitle,
+        author: author,
+        series: series,
+        description: description,
+        mediaType: mediaType,
+        duration: duration,
+        addedAt: addedAt,
+        updatedAt: updatedAt,
+        tracks: tracks,
+        chapters: chapters,
+        progress: newProgress,
+        narrators: narrators,
+        publisher: publisher,
+        publishedYear: publishedYear,
+        genres: genres,
+        tags: tags,
+        ebookFormat: ebookFormat,
+        ebookIno: ebookIno,
+        ebookFilename: ebookFilename,
+      );
+
   /// Absolute book time (seconds) where [track] begins.
   double trackStart(int index) {
     var start = 0.0;
