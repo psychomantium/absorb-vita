@@ -4,6 +4,24 @@ Notable changes and development history for Absorb Vita.
 The README keeps the current usage/install details; older release
 notes and technical background live here.
 
+## What is in v1.20
+
+- **Automatic update checks**:
+  - On startup (at most once every 24 hours) the app checks the latest GitHub
+    Release from `https://api.github.com/repos/psychomantium/absorb-vita/releases/latest`
+    and compares it with the built-in version (`lib/version.dart`).
+  - If a newer release exists, a banner appears at the top of the library and
+    an **Updates** card in Settings shows **Update vX.Y** with release notes.
+  - **Download VPK** downloads `absorb_vita.vpk` directly to
+    `ux0:data/ABSOR0001/updates/` (resumable `.part` download, progress shown).
+    The dialog then tells you to install it from VitaShell; same-title
+    installation keeps login/downloads/settings.
+  - **Settings → Updates** has a **Check now** button and an on/off switch for
+    automatic checks. Manual checks show “Up to date” or errors; automatic
+    checks fail silently and never block startup.
+  - A **Skip this version** button hides that release's banner.
+  - Version bumped to **1.20**.
+
 ## What is in v1.19
 
 - **Reader view fix**: **Horizontal** view now rotates pages 90° into an

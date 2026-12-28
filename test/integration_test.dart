@@ -10,6 +10,7 @@ import 'package:absorb_vita/ebook_parser.dart';
 import 'package:absorb_vita/ebook_store.dart';
 import 'package:absorb_vita/models.dart';
 import 'package:absorb_vita/prefs.dart';
+import 'package:absorb_vita/update_checker.dart';
 import 'package:absorb_vita/zip_reader.dart';
 
 /// A small in-process stand-in for Audiobookshelf's REST API.
@@ -619,5 +620,79 @@ void main() {
     expect(pages.length, 3);
     expect(pages.first, contains('Hello & welcome to the book.'));
     expect(pages.last, contains('Second chapter text.'));
+  });
+
+  test('update checker detects a newer release and downloads the VPK',
+      () async {
+    final asset = Uint8List.fromList(List.generate(4096, (i) => i & 0xFF));
+    final releaseServer =
+        await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    releaseServer.listen((req) async {
+      final res = req.response;
+      if (req.uri.path == '/latest') {
+        res.headers.contentType = ContentType.json;
+        res.write(jsonEncode({
+          'tag_name': 'v1.21',
+          'name': 'Absorb Vita v1.21',
+          'body': 'Test release notes',
+          'html_url': 'https://example.invalid/release',
+          'published_at': '2026-12-28T00:00:00Z',
+          'assets': [
+            {
+              'name': 'absorb_vita.vpk',
+              'browser_download_url':
+                  'http://127.0.0.1:${releaseServer.port}/asset/absorb_vita.vpk',
+            }
+          ],
+        }));
+      } else if (req.uri.path == '/asset/absorb_vita.vpk') {
+        res.headers.contentType = ContentType.binary;
+        res.headers.contentLength = asset.length;
+        res.add(asset);
+      } else {
+        res.statusCode = 404;
+      }
+      await res.close();
+    });
+    try {
+      final checker = UpdateChecker(
+        prefs: prefs,
+        dataRoot: sandbox!.path,
+        apiUrl: 'http://127.0.0.1:${releaseServer.port}/latest',
+        currentVersion: '1.20',
+      );
+      await checker.check(manual: true);
+      expect(checker.available?.tagName, 'v1.21');
+      expect(checker.message, 'Update available: v1.21');
+      expect(checker.showBanner, isTrue);
+      expect(checker.autoCheckEnabled, isTrue);
+
+      final path = await checker.downloadUpdate();
+      expect(path, isNotNull);
+      expect(path!, contains('updates'));
+      expect(File(path).readAsBytesSync(), asset);
+      expect(checker.downloadedPath, path);
+      expect(checker.showBanner, isFalse);
+
+      checker.skipVersion('v1.21');
+      expect(checker.skippedVersion, 'v1.21');
+      expect(checker.showBanner, isFalse);
+
+      expect(UpdateChecker.compareVersions('v1.21', 'v1.20'), greaterThan(0));
+      expect(UpdateChecker.compareVersions('v1.20', '1.20'), 0);
+      expect(UpdateChecker.compareVersions('v1.9', 'v1.20'), lessThan(0));
+
+      final upToDate = UpdateChecker(
+        prefs: prefs,
+        dataRoot: sandbox!.path,
+        apiUrl: 'http://127.0.0.1:${releaseServer.port}/latest',
+        currentVersion: '1.21',
+      );
+      await upToDate.check(manual: true);
+      expect(upToDate.available, isNull);
+      expect(upToDate.message, contains('Up to date'));
+    } finally {
+      await releaseServer.close(force: true);
+    }
   });
 }

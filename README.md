@@ -68,7 +68,8 @@ Optional, only if you want to deploy builds over Wi-Fi with `flutter-vita run`: 
 - **Manga & ebook reader**: CBZ/ZIP image archives and EPUB books open offline after tapping **Read**. Swipe (or use D-pad / L / R) to turn pages. **Horizontal** view rotates pages 90° into landscape so they fill the screen and swipes sideways; **Vertical** keeps pages upright and swipes up/down. **LTR / RTL** selects left-to-right or right-to-left order for manga. CBZ pages are sorted naturally (`page2` before `page10`) and read one page at a time straight from the archive so large manga files do not fill RAM. EPUB text is extracted into readable pages with chapters in spine order. Supported: CBZ, ZIP, EPUB; PDF/CBR are not supported yet.
 - **Downloads**: shows every file's progress, size, speed state, error, and pause-all/resume-all. Interrupted downloads resume from the `.part` file with an HTTP `Range` request; no need to start over.
 - **Player**: play/pause, ±30 s skip, chapter list, sync-now. Progress is written to `PATCH /api/me/progress/:id` every 20 s, on pause/seek/stop, and on completion. If the server is unreachable the position is queued locally and flushed on the next successful connection.
-- **Settings**: server status, storage used, download folder (change / move existing downloads), pending progress sync, custom CA toggle, auto-dim, sign out.
+- **Settings**: server status, storage used, download folder (change / move existing downloads), pending progress sync, custom CA toggle, auto-dim, automatic update checks, sign out.
+- **Updates**: on launch (max once per 24 h) the app checks GitHub Releases and shows a tappable **Update available** banner when a newer version exists. Tap it (or open **Settings → Updates → Check now**) to read release notes and **Download VPK** to `ux0:data/ABSOR0001/updates/`; install it from VitaShell — login/downloads/settings are kept. Automatic checks can be disabled in Settings, and **Skip this version** hides a release's banner.
 
 Data is stored under `ux0:data/ABSOR0001/`:
 - `downloads/manifest.json` — index of downloaded books/tracks (the audio files
@@ -76,6 +77,7 @@ Data is stored under `ux0:data/ABSOR0001/`:
   and move existing files in **Settings → Download folder**)
 - `downloads/` — legacy default audio folder (used if selected or as fallback)
 - `ebooks/` — offline ebook/comic files (CBZ/ZIP/EPUB) and resumed `.part` downloads
+- `updates/` — downloaded update VPKs (`absorb_vita-vX.Y.vpk`)
 - `cache/covers/` — cover thumbnails (auto-pruned to 120 files)
 - `cache/libraries.json` — offline library listing
 - `support/shared_preferences.json` — server URL, token, positions

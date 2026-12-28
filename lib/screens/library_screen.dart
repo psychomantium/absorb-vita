@@ -16,6 +16,7 @@ import 'library_search.dart';
 import 'library_views.dart';
 import 'player_screen.dart';
 import 'settings_screen.dart';
+import 'update_dialog.dart';
 
 class LibraryScreen extends StatefulWidget {
   const LibraryScreen({super.key});
@@ -100,7 +101,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
                 child: Text(
                   'Sort by (${app.sortDesc ? "descending" : "ascending"}) — tap the current sort to reverse',
-                  style: const TextStyle(fontSize: 12, color: Color(0xFF8E9AAE)),
+                  style:
+                      const TextStyle(fontSize: 12, color: Color(0xFF8E9AAE)),
                 ),
               ),
               ...BookSort.values.map((s) {
@@ -108,13 +110,21 @@ class _LibraryScreenState extends State<LibraryScreen> {
                 return ListTile(
                   dense: true,
                   leading: Icon(
-                    selected ? Icons.radio_button_checked : Icons.radio_button_unchecked,
-                    color: selected ? const Color(0xFF6EE7B7) : const Color(0xFF8E9AAE),
+                    selected
+                        ? Icons.radio_button_checked
+                        : Icons.radio_button_unchecked,
+                    color: selected
+                        ? const Color(0xFF6EE7B7)
+                        : const Color(0xFF8E9AAE),
                   ),
                   title: Text(s.label, style: const TextStyle(fontSize: 14)),
                   trailing: selected
-                      ? Icon(app.sortDesc ? Icons.arrow_downward : Icons.arrow_upward,
-                          size: 18, color: const Color(0xFF6EE7B7))
+                      ? Icon(
+                          app.sortDesc
+                              ? Icons.arrow_downward
+                              : Icons.arrow_upward,
+                          size: 18,
+                          color: const Color(0xFF6EE7B7))
                       : null,
                   onTap: () {
                     Navigator.of(ctx).pop();
@@ -176,8 +186,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                   )
                 : NotificationListener<ScrollNotification>(
                     onNotification: (n) {
-                      if (n.metrics.pixels >=
-                              n.metrics.maxScrollExtent - 320 &&
+                      if (n.metrics.pixels >= n.metrics.maxScrollExtent - 320 &&
                           app.hasMore &&
                           !app.loadingMore &&
                           !app.busy &&
@@ -271,8 +280,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
     final player = app.player;
     final books = app.currentBooks;
     final lib = app.currentLibrary;
-    final downloadedFiles =
-        downloads.entries.where((e) => e.completed).length;
+    final downloadedFiles = downloads.entries.where((e) => e.completed).length;
     const viewNames = ['Books', 'Series', 'Authors', 'Narrators'];
 
     Widget content;
@@ -366,6 +374,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                 ),
               ),
             ),
+          UpdateBanner(app: app),
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 2, 12, 2),
             child: Row(
@@ -523,13 +532,16 @@ class _ContinueTileState extends State<_ContinueTile> {
   }
 }
 
-
 class _BookTile extends StatefulWidget {
   final AbsBook book;
   final DownloadManager downloads;
   final VoidCallback onTap;
 
-  const _BookTile({super.key, required this.book, required this.downloads, required this.onTap});
+  const _BookTile(
+      {super.key,
+      required this.book,
+      required this.downloads,
+      required this.onTap});
 
   @override
   State<_BookTile> createState() => _BookTileState();
@@ -589,7 +601,8 @@ class _BookTileState extends State<_BookTile> {
                                 path: _cover,
                                 width: double.infinity,
                                 height: double.infinity,
-                                placeholderText: book.author.isEmpty ? null : book.author,
+                                placeholderText:
+                                    book.author.isEmpty ? null : book.author,
                               ),
                               if (downloaded)
                                 const Positioned(
@@ -617,7 +630,8 @@ class _BookTileState extends State<_BookTile> {
                           book.title,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                          style: const TextStyle(
+                              fontSize: 12, fontWeight: FontWeight.w600),
                         ),
                         if (progress > 0.01)
                           Padding(
@@ -657,7 +671,10 @@ class _BottomBar extends StatelessWidget {
           ),
           child: Row(
             children: [
-              _Tab(icon: Icons.library_books, label: 'Library', onTap: () => onTab(0)),
+              _Tab(
+                  icon: Icons.library_books,
+                  label: 'Library',
+                  onTap: () => onTab(0)),
               _Tab(
                 icon: Icons.download,
                 label: 'Downloads',
@@ -670,7 +687,10 @@ class _BottomBar extends StatelessWidget {
                 enabled: player.book != null,
                 onTap: () => onTab(2),
               ),
-              _Tab(icon: Icons.settings, label: 'Settings', onTap: () => onTab(3)),
+              _Tab(
+                  icon: Icons.settings,
+                  label: 'Settings',
+                  onTap: () => onTab(3)),
             ],
           ),
         ),
@@ -701,13 +721,19 @@ class _Tab extends StatelessWidget {
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Icon(icon, size: 21, color: enabled ? const Color(0xFFC9D3E0) : const Color(0xFF4B5567)),
+                Icon(icon,
+                    size: 21,
+                    color: enabled
+                        ? const Color(0xFFC9D3E0)
+                        : const Color(0xFF4B5567)),
                 const SizedBox(height: 2),
                 Text(
                   badge == null ? label : '$label $badge',
                   style: TextStyle(
                     fontSize: 11,
-                    color: enabled ? const Color(0xFFC9D3E0) : const Color(0xFF4B5567),
+                    color: enabled
+                        ? const Color(0xFFC9D3E0)
+                        : const Color(0xFF4B5567),
                   ),
                 ),
               ],

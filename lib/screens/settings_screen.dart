@@ -9,6 +9,8 @@ import '../download_manager.dart';
 import '../player.dart';
 import '../screen_dim.dart';
 import '../theme.dart';
+import '../version.dart';
+import 'update_dialog.dart';
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
@@ -55,6 +57,90 @@ class SettingsScreen extends StatelessWidget {
                             style: const TextStyle(
                                 fontSize: 12, color: Color(0xFF8E9AAE))),
                       ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        const Text('Updates',
+                            style: TextStyle(
+                                fontSize: 15, fontWeight: FontWeight.w700)),
+                        const Spacer(),
+                        Text('v$kAbsorbVitaVersion',
+                            style: const TextStyle(
+                                fontSize: 13, color: Color(0xFF93C5FD))),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    Row(
+                      children: [
+                        const Expanded(
+                          child: Text(
+                            'Check for updates automatically on launch',
+                            style: TextStyle(
+                                fontSize: 12, color: Color(0xFFB6C2D4)),
+                          ),
+                        ),
+                        Switch(
+                          value: app.updates.autoCheckEnabled,
+                          onChanged: (v) => app.updates.setAutoCheck(v),
+                        ),
+                      ],
+                    ),
+                    if (app.updates.message != null)
+                      Text(
+                        app.updates.message!,
+                        style: const TextStyle(
+                            fontSize: 11, color: Color(0xFF93C5FD)),
+                      ),
+                    if (app.updates.downloadedPath != null)
+                      Text(
+                        'Saved: ${app.updates.downloadedPath}',
+                        style: const TextStyle(
+                            fontSize: 10, color: Color(0xFF6EE7B7)),
+                      ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 10,
+                      runSpacing: 8,
+                      children: [
+                        OutlinedButton.icon(
+                          onPressed: app.updates.checking
+                              ? null
+                              : () async {
+                                  await app.updates.checkNow();
+                                  if (context.mounted &&
+                                      app.updates.available != null) {
+                                    await showUpdateDialog(context, app);
+                                  }
+                                },
+                          icon: const Icon(Icons.system_update_alt, size: 18),
+                          label: Text(
+                              app.updates.checking ? 'Checking…' : 'Check now'),
+                        ),
+                        if (app.updates.available != null)
+                          FilledButton.icon(
+                            onPressed: () => showUpdateDialog(context, app),
+                            icon: const Icon(Icons.download, size: 18),
+                            label: Text(
+                              'Update ${app.updates.available!.tagName}',
+                            ),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    const Text(
+                      'Checks GitHub Releases at most once every 24 hours. The new VPK is saved to ux0:data/ABSOR0001/updates/ and installed from VitaShell.',
+                      style: TextStyle(fontSize: 10, color: Color(0xFF8E9AAE)),
+                    ),
                   ],
                 ),
               ),

@@ -13,6 +13,7 @@ import 'models.dart';
 import 'player.dart';
 import 'prefs.dart';
 import 'screen_dim.dart';
+import 'update_checker.dart';
 
 enum BookSort { recentlyAdded, title, author, duration, progress, updated }
 
@@ -76,6 +77,7 @@ class AbsAppState extends ChangeNotifier {
   late final VitaPlayer player;
   late final ScreenDimController screenDim;
   late final BookmarkStore bookmarks;
+  late final UpdateChecker updates;
   int libraryView = 0;
 
   bool initialized = false;
@@ -135,6 +137,8 @@ class AbsAppState extends ChangeNotifier {
       screenDim = ScreenDimController(prefs);
       unawaited(screenDim.start());
       bookmarks = BookmarkStore(prefs);
+      updates = UpdateChecker(prefs: prefs, dataRoot: root);
+      updates.addListener(notifyListeners);
       // Restore the library tab, view and sort/filter choices.
       final savedSort = prefs.getString('abs_vita.sort');
       for (final s in BookSort.values) {
@@ -156,6 +160,9 @@ class AbsAppState extends ChangeNotifier {
         'init: ready (signed in: ${api.isSignedIn}, '
         'downloads: ${downloads.ready ? "ok" : downloads.initError})',
       );
+      // Automatic update check runs in the background after startup and is
+      // throttled to once per 24 hours. Failures never affect the app.
+      unawaited(updates.autoCheck());
     } catch (e, stack) {
       fatalError = '$e';
       BootLog.error('init', e, stack);
