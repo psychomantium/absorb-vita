@@ -177,7 +177,9 @@ class _EbookReaderScreenState extends State<EbookReaderScreen> {
     });
     _prefs.setString('abs_vita.reader.horizontal', _horizontal ? '1' : '0');
     WidgetsBinding.instance.addPostFrameCallback((_) => old.dispose());
-    _showMessage(_horizontal ? 'Horizontal swipe' : 'Vertical swipe');
+    _showMessage(_horizontal
+        ? 'Horizontal view: landscape pages, swipe sideways'
+        : 'Vertical view: upright pages, swipe up/down');
   }
 
   void _toggleRtl() {
@@ -202,21 +204,38 @@ class _EbookReaderScreenState extends State<EbookReaderScreen> {
   Widget _buildImagePage(int index) {
     try {
       final bytes = _pageBytes(index);
-      return Container(
-        color: Colors.black,
-        alignment: Alignment.center,
-        padding: const EdgeInsets.all(4),
-        child: Image.memory(
-          bytes,
-          fit: BoxFit.contain,
-          gaplessPlayback: true,
-          filterQuality: FilterQuality.low,
-          cacheWidth: 1200,
-          errorBuilder: (_, __, ___) => const Center(
+      final image = Image.memory(
+        bytes,
+        fit: BoxFit.contain,
+        gaplessPlayback: true,
+        filterQuality: FilterQuality.low,
+        cacheWidth: 1400,
+        errorBuilder: (_, __, ___) => const SizedBox(
+          width: 300,
+          height: 100,
+          child: Center(
             child: Text('Could not decode this image',
                 style: TextStyle(color: Color(0xFF8E9AAE))),
           ),
         ),
+      );
+      if (_horizontal) {
+        // Horizontal view: rotate the page into landscape so its width uses
+        // the Vita's wide screen, then scale it to fill as much as possible.
+        return ColoredBox(
+          color: Colors.black,
+          child: SizedBox.expand(
+            child: FittedBox(
+              fit: BoxFit.contain,
+              child: RotatedBox(quarterTurns: 1, child: image),
+            ),
+          ),
+        );
+      }
+      return Container(
+        color: Colors.black,
+        alignment: Alignment.center,
+        child: image,
       );
     } catch (e) {
       return Center(
@@ -227,7 +246,7 @@ class _EbookReaderScreenState extends State<EbookReaderScreen> {
   }
 
   Widget _buildTextPage(int index) {
-    return Container(
+    final body = Container(
       color: const Color(0xFF10151C),
       alignment: Alignment.topLeft,
       child: SingleChildScrollView(
@@ -238,6 +257,21 @@ class _EbookReaderScreenState extends State<EbookReaderScreen> {
             fontSize: 17,
             height: 1.45,
             color: Color(0xFFF3F4F6),
+          ),
+        ),
+      ),
+    );
+    if (!_horizontal) return body;
+    // Horizontal view is a rotated landscape page: lay the text out in the
+    // tall (portrait) box and rotate it 90° to fill the wide screen.
+    return LayoutBuilder(
+      builder: (context, constraints) => Center(
+        child: RotatedBox(
+          quarterTurns: 1,
+          child: SizedBox(
+            width: constraints.maxHeight,
+            height: constraints.maxWidth,
+            child: body,
           ),
         ),
       ),
@@ -272,7 +306,7 @@ class _EbookReaderScreenState extends State<EbookReaderScreen> {
             if (_comic)
               TextButton(
                 onPressed: _toggleRtl,
-                child: Text(_rtl ? 'RTL' : 'LTR'),
+                child: Text(_rtl ? '← RTL' : 'LTR →'),
               ),
           ],
         ],

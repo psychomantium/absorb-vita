@@ -4,6 +4,14 @@ Notable changes and development history for Absorb Vita.
 The README keeps the current usage/install details; older release
 notes and technical background live here.
 
+## What is in v1.19
+
+- **Reader view fix**: **Horizontal** view now rotates pages 90° into an
+  actual landscape layout that fills the screen (comics/images and EPUB text
+  pages) and swipes sideways; **Vertical** keeps upright pages swiping
+  up/down. The toolbar/△ toggle switches between the two, and □ / the
+  `LTR →` / `← RTL` button chooses page order for manga.
+
 ## What is in v1.18
 
 - **OGG Vorbis playback**: added the `stb_vorbis` software decoder
