@@ -6,7 +6,7 @@ import 'zip_reader.dart';
 
 /// Image entries of a CBZ/ZIP archive in natural page order, ignoring
 /// metadata/AppleDouble files and non-image files.
-List<ZipEntry> comicPages(ZipReader zip) {
+List<ZipEntry> comicPages(ZipContent zip) {
   final images = zip.entries
       .where((e) => !e.isDirectory && isComicImageEntry(e))
       .toList()
@@ -171,17 +171,17 @@ List<String> _paginate(String text, int maxChars) {
   return pages;
 }
 
-List<String> extractEpubPages(ZipReader zip) {
-  String? readText(String path) {
+Future<List<String>> extractEpubPages(ZipContent zip) async {
+  Future<String?> readText(String path) async {
     try {
-      return utf8.decode(zip.read(path), allowMalformed: true);
+      return utf8.decode(await zip.readBytes(path), allowMalformed: true);
     } catch (_) {
       return null;
     }
   }
 
   var opfPath = '';
-  final containerText = readText('META-INF/container.xml');
+  final containerText = await readText('META-INF/container.xml');
   if (containerText != null) {
     final m =
         RegExp(r'''full-path\s*=\s*["']([^"']+)["']''', caseSensitive: false)
@@ -196,7 +196,7 @@ List<String> extractEpubPages(ZipReader zip) {
       }
     }
   }
-  final opf = opfPath.isEmpty ? null : readText(opfPath);
+  final opf = opfPath.isEmpty ? null : await readText(opfPath);
   final hrefs = <String>[];
   if (opf != null) {
     final manifest = <String, String>{};
@@ -245,7 +245,7 @@ List<String> extractEpubPages(ZipReader zip) {
     if (entry == null) continue;
     String html;
     try {
-      html = utf8.decode(zip.readEntry(entry), allowMalformed: true);
+      html = utf8.decode(await zip.readEntryBytes(entry), allowMalformed: true);
     } catch (_) {
       continue;
     }

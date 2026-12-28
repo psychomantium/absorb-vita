@@ -4,6 +4,26 @@ Notable changes and development history for Absorb Vita.
 The README keeps the current usage/install details; older release
 notes and technical background live here.
 
+## What is in v1.22
+
+- **Much faster ebook/manga loading**:
+  - **Read opens immediately over Wi-Fi** using HTTP Range requests: the app
+    fetches only the ZIP central directory, requested page/chapter data (and
+    local headers) instead of downloading a 100–400 MB CBZ first.
+  - **Save offline** remains as a separate button in book details (resumable
+    full download to `ux0:data/ABSOR0001/ebooks/`); locally saved files still
+    open instantly offline.
+  - **Screen-resolution page decoding**: CBZ images are decoded at ~800 px
+    (horizontal) / ~560 px (vertical) height instead of 1400 px, reducing
+    decode time and memory by ~3–6×.
+  - **Async page loading + prefetch**: pages show a loading indicator while
+    reading/decompressing, the next/previous page bytes are prefetched, and
+    page reads no longer block the reader opening.
+  - Remote ZIP reader (`lib/remote_zip_reader.dart`) shares the pure-Dart ZIP
+    parser with local files; EPUB chapter reads are async too.
+  - Library list ebook downloads/reader tests extended for remote Range
+    reading.
+
 ## What is in v1.21
 
 - **Cross-app listening progress fix**:

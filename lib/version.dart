@@ -1,3 +1,3 @@
 /// Current Absorb Vita release version. Bump this together with the GitHub
-/// release tag (e.g. `v1.21`) when publishing a new build.
-const String kAbsorbVitaVersion = '1.21';
+/// release tag (e.g. `v1.22`) when publishing a new build.
+const String kAbsorbVitaVersion = '1.22';

@@ -737,13 +737,17 @@ class AbsApi {
     String itemId,
     String ino, {
     int? rangeStart,
+    int? rangeEnd,
     Duration timeout = const Duration(seconds: 30),
   }) async {
     final uri = Uri.parse(libraryFileUrl(itemId, ino));
     final req = await _client.openUrl('GET', uri);
     req.headers.set('Accept', '*/*');
-    if (rangeStart != null && rangeStart > 0) {
-      req.headers.set('Range', 'bytes=$rangeStart-');
+    if (rangeStart != null) {
+      req.headers.set(
+        'Range',
+        rangeEnd != null ? 'bytes=$rangeStart-$rangeEnd' : 'bytes=$rangeStart-',
+      );
     }
     return req.close().timeout(timeout, onTimeout: () {
       req.abort();

@@ -10,6 +10,7 @@ import 'package:absorb_vita/ebook_parser.dart';
 import 'package:absorb_vita/ebook_store.dart';
 import 'package:absorb_vita/models.dart';
 import 'package:absorb_vita/prefs.dart';
+import 'package:absorb_vita/remote_zip_reader.dart';
 import 'package:absorb_vita/update_checker.dart';
 import 'package:absorb_vita/zip_reader.dart';
 
@@ -265,13 +266,17 @@ class FakeAudiobookshelf {
       final range = req.headers.value('range');
       if (range != null) {
         rangeRequests++;
-        final m = RegExp(r'bytes=(\d+)-').firstMatch(range)!;
+        final m = RegExp(r'bytes=(\d+)-(\d*)').firstMatch(range)!;
         final start = int.parse(m.group(1)!);
+        final end = m.group(2)!.isEmpty
+            ? ebookBytes.length - 1
+            : int.parse(m.group(2)!);
+        final last = end < ebookBytes.length ? end : ebookBytes.length - 1;
         res.statusCode = 206;
-        res.headers.set('Content-Range',
-            'bytes $start-${ebookBytes.length - 1}/${ebookBytes.length}');
-        res.headers.contentLength = ebookBytes.length - start;
-        res.add(Uint8List.sublistView(ebookBytes, start));
+        res.headers
+            .set('Content-Range', 'bytes $start-$last/${ebookBytes.length}');
+        res.headers.contentLength = last - start + 1;
+        res.add(Uint8List.sublistView(ebookBytes, start, last + 1));
       } else {
         res.headers.contentLength = ebookBytes.length;
         res.add(ebookBytes);
@@ -633,17 +638,30 @@ void main() {
     expect(server.rangeRequests, greaterThanOrEqualTo(1));
 
     final zip = ZipReader.open(path);
+    final localPages = comicPages(zip);
     expect(
-      comicPages(zip).map((e) => e.name).toList(),
+      localPages.map((e) => e.name).toList(),
       ['comic/page1.png', 'comic/page2.png', 'comic/page10.png'],
     );
+    // Remote Range reader: only the central directory + requested page bytes.
+    final remote = await RemoteZipReader.open(
+        api, FakeAudiobookshelf.itemId, FakeAudiobookshelf.ebookIno);
+    expect(
+      comicPages(remote).map((e) => e.name).toList(),
+      ['comic/page1.png', 'comic/page2.png', 'comic/page10.png'],
+    );
+    expect(
+      await remote.readEntryBytes(comicPages(remote).first),
+      zip.readEntry(localPages.first),
+    );
+    remote.close();
     zip.close();
 
     final epub = File('${sandbox!.path}/test.epub');
     epub.writeAsBytesSync(base64Decode(
         'UEsDBBQAAAAAAJl0m11vYassFAAAABQAAAAIAAAAbWltZXR5cGVhcHBsaWNhdGlvbi9lcHViK3ppcFBLAwQUAAAACACZdJtd0GuYXXUAAACXAAAAFgAAAE1FVEEtSU5GL2NvbnRhaW5lci54bWxNjTEOAiEQAL9CaA2H9sAlJtZe4gtWXJQI7AZWc/7eWJ3dFJMZN6+1qDf2kal5fZj2eg4uUhPIDXtwnUhSLjg2VOlVimGQh9fn03G52J+PTSbipFXFWwYjH0avgbnkCJKpWcIrD8MQn3DH3VqLtsHZv77dtl9QSwMEFAAAAAgAmXSbXdFT6J+KAAAACgEAABEAAABPRUJQUy9jb250ZW50Lm9wZpXPQQ7CIBAF0KuQ2RqL7RrasxAYZCJQAhNDb2+sGqNx43Z+/ssftfQUxRVrozVrGIcTLLMqxl7MGWeVTCaPjWdFjEmQ02DDCCJU9BoYO0sbxqEHThFEQkfmyFtBDaaUSNYwrVnu8aGnCPIDmr6g6S9Ivse1QhkfdEUvyO3qfan8cZ329rMjX7/eAFBLAwQUAAAACACZdJtdXSP633IAAABaBgAAFAAAAE9FQlBTL3RleHQvY2gxLnhodG1s7dUxCgMxDATAr6hKGeE6i5o0+YYdCxRiI3MILvl9yPkXh5thWVRrYdGbwDRXQbyiqXzAM4BnXbx+BZbkbnmEbpTAlgRDHtqa0yX3caNd29O7UjiFKaFIcX+Di1zB43+9+1ZpsVgsFqfiePE8l4KPTfkBUEsDBBQAAAAIAJl0m12sNKFdMAAAADUAAAAUAAAAT0VCUFMvdGV4dC9jaDIueGh0bWyzySjJzbGzScpPqbSzKbALTk3Oz0tRSM5ILChJLVIoSa0o0bPRL7Cz0Yeo0AcrBwBQSwECFAMUAAAAAACZdJtdb2GrLBQAAAAUAAAACAAAAAAAAAAAAAAAgAEAAAAAbWltZXR5cGVQSwECFAMUAAAACACZdJtd0GuYXXUAAACXAAAAFgAAAAAAAAAAAAAAgAE6AAAATUVUQS1JTkYvY29udGFpbmVyLnhtbFBLAQIUAxQAAAAIAJl0m13RU+ifigAAAAoBAAARAAAAAAAAAAAAAACAAeMAAABPRUJQUy9jb250ZW50Lm9wZlBLAQIUAxQAAAAIAJl0m11dI/rfcgAAAFoGAAAUAAAAAAAAAAAAAACAAZwBAABPRUJQUy90ZXh0L2NoMS54aHRtbFBLAQIUAxQAAAAIAJl0m12sNKFdMAAAADUAAAAUAAAAAAAAAAAAAACAAUACAABPRUJQUy90ZXh0L2NoMi54aHRtbFBLBQYAAAAABQAFAD0BAACiAgAAAAA='));
     final ez = ZipReader.open(epub.path);
-    final pages = extractEpubPages(ez);
+    final pages = await extractEpubPages(ez);
     ez.close();
     expect(pages.length, 3);
     expect(pages.first, contains('Hello & welcome to the book.'));

@@ -11,6 +11,7 @@ import '../prefs.dart';
 import '../theme.dart';
 import '../vita_input.dart';
 import '../ebook_parser.dart';
+import '../remote_zip_reader.dart';
 import '../zip_reader.dart';
 
 /// Offline ebook / comic reader.
@@ -30,7 +31,7 @@ class EbookReaderScreen extends StatefulWidget {
 }
 
 class _EbookReaderScreenState extends State<EbookReaderScreen> {
-  ZipReader? _zip;
+  ZipContent? _zip;
   bool _loading = true;
   String? _error;
   bool _comic = false;
@@ -96,7 +97,18 @@ class _EbookReaderScreenState extends State<EbookReaderScreen> {
 
   Future<void> _load() async {
     try {
-      final zip = ZipReader.open(widget.path);
+      final app = context.read<AbsAppState>();
+      final ZipContent zip;
+      if (widget.path.isNotEmpty) {
+        zip = ZipReader.open(widget.path);
+      } else {
+        if (!app.online) {
+          throw const ZipFormatException(
+              'This ebook is not saved offline and the server is unreachable');
+        }
+        zip = await RemoteZipReader.open(
+            app.api, widget.book.id, widget.book.ebookIno);
+      }
       _zip = zip;
       final fmt = widget.book.ebookFormat.toLowerCase();
       final ext = widget.path.contains('.')
@@ -115,7 +127,7 @@ class _EbookReaderScreenState extends State<EbookReaderScreen> {
         _pageCount = images.length;
       } else if (isEpub) {
         _comic = false;
-        _textPages = extractEpubPages(zip);
+        _textPages = await extractEpubPages(zip);
         _pageCount = _textPages.length;
         if (_pageCount == 0) {
           throw const ZipFormatException('No readable text found in this EPUB');
@@ -132,6 +144,10 @@ class _EbookReaderScreenState extends State<EbookReaderScreen> {
         setState(() => _loading = false);
       }
       WidgetsBinding.instance.addPostFrameCallback((_) => old.dispose());
+      if (isComic) {
+        _prefetch(_page + 1);
+        _prefetch(_page - 1);
+      }
     } catch (e) {
       if (mounted) {
         setState(() {
@@ -155,6 +171,19 @@ class _EbookReaderScreenState extends State<EbookReaderScreen> {
       }
     });
     _savePref('page', '$index');
+    _prefetch(index + 1);
+    _prefetch(index - 1);
+  }
+
+  void _prefetch(int index) {
+    if (index < 0 || index >= _pageCount || _pageCache.containsKey(index)) {
+      return;
+    }
+    final zip = _zip;
+    if (zip == null || _entries.isEmpty) return;
+    unawaited(zip.readEntryBytes(_entries[index]).then((bytes) {
+      if (mounted) _pageCache[index] = bytes;
+    }).catchError((_) {}));
   }
 
   void _step(int delta) {
@@ -188,61 +217,19 @@ class _EbookReaderScreenState extends State<EbookReaderScreen> {
     _showMessage(_rtl ? 'Right-to-left pages' : 'Left-to-right pages');
   }
 
-  Uint8List _pageBytes(int index) {
-    final cached = _pageCache[index];
-    if (cached != null) return cached;
-    final bytes = _zip!.readEntry(_entries[index]);
-    _pageCache[index] = bytes;
-    // Keep memory bounded: only the current page and its immediate neighbours.
-    for (final k
-        in _pageCache.keys.where((k) => (k - _page).abs() > 1).toList()) {
-      _pageCache.remove(k);
-    }
-    return bytes;
-  }
-
   Widget _buildImagePage(int index) {
-    try {
-      final bytes = _pageBytes(index);
-      final image = Image.memory(
-        bytes,
-        fit: BoxFit.contain,
-        gaplessPlayback: true,
-        filterQuality: FilterQuality.low,
-        cacheWidth: 1400,
-        errorBuilder: (_, __, ___) => const SizedBox(
-          width: 300,
-          height: 100,
-          child: Center(
-            child: Text('Could not decode this image',
-                style: TextStyle(color: Color(0xFF8E9AAE))),
-          ),
-        ),
-      );
-      if (_horizontal) {
-        // Horizontal view: rotate the page into landscape so its width uses
-        // the Vita's wide screen, then scale it to fill as much as possible.
-        return ColoredBox(
-          color: Colors.black,
-          child: SizedBox.expand(
-            child: FittedBox(
-              fit: BoxFit.contain,
-              child: RotatedBox(quarterTurns: 1, child: image),
-            ),
-          ),
-        );
-      }
-      return Container(
-        color: Colors.black,
-        alignment: Alignment.center,
-        child: image,
-      );
-    } catch (e) {
-      return Center(
-        child: Text('Could not read page: $e',
-            style: const TextStyle(color: Color(0xFFFFB4AB))),
-      );
+    final zip = _zip;
+    if (zip == null || index < 0 || index >= _entries.length) {
+      return const SizedBox.shrink();
     }
+    return _ComicPage(
+      key: ValueKey('comic-${widget.book.id}-$index-$_horizontal'),
+      index: index,
+      content: zip,
+      entry: _entries[index],
+      cache: _pageCache,
+      horizontal: _horizontal,
+    );
   }
 
   Widget _buildTextPage(int index) {
@@ -336,6 +323,122 @@ class _EbookReaderScreenState extends State<EbookReaderScreen> {
                   itemBuilder: (_, index) =>
                       _comic ? _buildImagePage(index) : _buildTextPage(index),
                 ),
+    );
+  }
+}
+
+class _ComicPage extends StatefulWidget {
+  final int index;
+  final ZipContent content;
+  final ZipEntry entry;
+  final Map<int, Uint8List> cache;
+  final bool horizontal;
+
+  const _ComicPage({
+    super.key,
+    required this.index,
+    required this.content,
+    required this.entry,
+    required this.cache,
+    required this.horizontal,
+  });
+
+  @override
+  State<_ComicPage> createState() => _ComicPageState();
+}
+
+class _ComicPageState extends State<_ComicPage> {
+  Uint8List? _bytes;
+  Object? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void didUpdateWidget(covariant _ComicPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.index != widget.index ||
+        oldWidget.content != widget.content ||
+        oldWidget.horizontal != widget.horizontal) {
+      _load();
+    }
+  }
+
+  void _load() {
+    final cached = widget.cache[widget.index];
+    if (cached != null) {
+      _bytes = cached;
+      _error = null;
+      return;
+    }
+    _bytes = null;
+    _error = null;
+    widget.content.readEntryBytes(widget.entry).then((bytes) {
+      widget.cache[widget.index] = bytes;
+      if (mounted) setState(() => _bytes = bytes);
+    }).catchError((Object e) {
+      if (mounted) setState(() => _error = e);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_error != null) {
+      return Center(
+        child: Text('Could not read page: $_error',
+            style: const TextStyle(color: Color(0xFFFFB4AB))),
+      );
+    }
+    final bytes = _bytes;
+    if (bytes == null) {
+      return Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const CircularProgressIndicator(strokeWidth: 2),
+            const SizedBox(height: 8),
+            Text('Loading page ${widget.index + 1}…',
+                style: const TextStyle(fontSize: 12, color: Color(0xFF8E9AAE))),
+          ],
+        ),
+      );
+    }
+    // Downscale during decode to roughly screen size (rotated landscape pages
+    // use height up to 800 px; upright pages up to 560 px). This is much
+    // faster and uses far less RAM than decoding full-resolution manga scans.
+    final image = Image.memory(
+      bytes,
+      fit: BoxFit.contain,
+      gaplessPlayback: true,
+      filterQuality: FilterQuality.low,
+      cacheHeight: widget.horizontal ? 800 : 560,
+      errorBuilder: (_, __, ___) => const SizedBox(
+        width: 300,
+        height: 100,
+        child: Center(
+          child: Text('Could not decode this image',
+              style: TextStyle(color: Color(0xFF8E9AAE))),
+        ),
+      ),
+    );
+    if (widget.horizontal) {
+      return ColoredBox(
+        color: Colors.black,
+        child: SizedBox.expand(
+          child: FittedBox(
+            fit: BoxFit.contain,
+            child: RotatedBox(quarterTurns: 1, child: image),
+          ),
+        ),
+      );
+    }
+    return Container(
+      color: Colors.black,
+      alignment: Alignment.center,
+      child: image,
     );
   }
 }

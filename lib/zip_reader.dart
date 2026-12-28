@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-/// Minimal pure-Dart ZIP reader for CBZ/EPUB on the Vita.
+/// Minimal pure-Dart ZIP reader helpers for CBZ/EPUB on the Vita.
 ///
 /// Only reads the central directory up front and decompresses one entry at a
 /// time, so large manga archives do not sit in the Vita's 256 MB of RAM.
@@ -40,9 +40,109 @@ class ZipFormatException implements Exception {
   String toString() => message;
 }
 
-class ZipReader {
+/// A readable ZIP archive: local file or remote HTTP Range source.
+abstract class ZipContent {
+  List<ZipEntry> get entries;
+  ZipEntry? find(String name);
+  Future<Uint8List> readEntryBytes(ZipEntry entry);
+  Future<Uint8List> readBytes(String name);
+  void close();
+}
+
+class ZipEocd {
+  final int totalEntries;
+  final int centralDirSize;
+  final int centralDirOffset;
+
+  const ZipEocd({
+    required this.totalEntries,
+    required this.centralDirSize,
+    required this.centralDirOffset,
+  });
+}
+
+ZipEocd parseZipEocd(Uint8List tail) {
+  var eocd = -1;
+  for (var i = tail.length - 22; i >= 0; i--) {
+    if (tail[i] == 0x50 &&
+        tail[i + 1] == 0x4b &&
+        tail[i + 2] == 0x05 &&
+        tail[i + 3] == 0x06) {
+      eocd = i;
+      break;
+    }
+  }
+  if (eocd < 0) throw const ZipFormatException('ZIP end record not found');
+  final bd = ByteData.sublistView(tail);
+  final total = bd.getUint16(eocd + 10, Endian.little);
+  final cdSize = bd.getUint32(eocd + 12, Endian.little);
+  final cdOffset = bd.getUint32(eocd + 16, Endian.little);
+  if (cdOffset == 0xFFFFFFFF || cdSize == 0xFFFFFFFF || total == 0xFFFF) {
+    throw const ZipFormatException('ZIP64 archives are not supported');
+  }
+  return ZipEocd(
+    totalEntries: total,
+    centralDirSize: cdSize,
+    centralDirOffset: cdOffset,
+  );
+}
+
+List<ZipEntry> parseZipCentralDirectory(Uint8List cd) {
+  final cb = ByteData.sublistView(cd);
+  final entries = <ZipEntry>[];
+  var p = 0;
+  while (p < cd.length) {
+    if (p + 46 > cd.length) break;
+    if (cb.getUint32(p, Endian.little) != 0x02014b50) {
+      throw const ZipFormatException('Invalid ZIP central directory');
+    }
+    final flags = cb.getUint16(p + 8, Endian.little);
+    final method = cb.getUint16(p + 10, Endian.little);
+    final comp = cb.getUint32(p + 20, Endian.little);
+    final uncomp = cb.getUint32(p + 24, Endian.little);
+    final nameLen = cb.getUint16(p + 28, Endian.little);
+    final extraLen = cb.getUint16(p + 30, Endian.little);
+    final commentLen = cb.getUint16(p + 32, Endian.little);
+    final local = cb.getUint32(p + 42, Endian.little);
+    final nameEnd = p + 46 + nameLen;
+    if (nameEnd > cd.length) {
+      throw const ZipFormatException('Truncated ZIP entry name');
+    }
+    final nameBytes = cd.sublist(p + 46, nameEnd);
+    final name = (flags & 0x800) != 0
+        ? utf8.decode(nameBytes, allowMalformed: true)
+        : latin1.decode(nameBytes, allowInvalid: true);
+    entries.add(ZipEntry(
+      name: name,
+      flags: flags,
+      method: method,
+      compressedSize: comp,
+      uncompressedSize: uncomp,
+      localOffset: local,
+    ));
+    p = nameEnd + extraLen + commentLen;
+  }
+  return entries;
+}
+
+/// Decompress a ZIP entry's compressed bytes according to its method.
+Uint8List decompressZipEntry(ZipEntry entry, Uint8List packed) {
+  if (entry.compressedSize == 0xFFFFFFFF ||
+      entry.uncompressedSize == 0xFFFFFFFF) {
+    throw const ZipFormatException('ZIP64 entry is not supported');
+  }
+  if (entry.method == 0) return packed;
+  if (entry.method == 8) {
+    return Uint8List.fromList(ZLibCodec(raw: true).decode(packed));
+  }
+  throw ZipFormatException(
+      'Unsupported ZIP compression method ${entry.method}');
+}
+
+class ZipReader implements ZipContent {
   final RandomAccessFile _raf;
   final int _size;
+  @override
   final List<ZipEntry> entries;
   final Map<String, ZipEntry> _byName;
 
@@ -57,63 +157,13 @@ class ZipReader {
       final tailStart = size > 65557 ? size - 65557 : 0;
       raf.setPositionSync(tailStart);
       final tail = raf.readSync(size - tailStart);
-      var eocd = -1;
-      for (var i = tail.length - 22; i >= 0; i--) {
-        if (tail[i] == 0x50 &&
-            tail[i + 1] == 0x4b &&
-            tail[i + 2] == 0x05 &&
-            tail[i + 3] == 0x06) {
-          eocd = i;
-          break;
-        }
-      }
-      if (eocd < 0) throw const ZipFormatException('ZIP end record not found');
-      final bd = ByteData.sublistView(tail);
-      final total = bd.getUint16(eocd + 10, Endian.little);
-      final cdSize = bd.getUint32(eocd + 12, Endian.little);
-      final cdOffset = bd.getUint32(eocd + 16, Endian.little);
-      if (cdOffset == 0xFFFFFFFF || cdSize == 0xFFFFFFFF || total == 0xFFFF) {
-        throw const ZipFormatException('ZIP64 archives are not supported');
-      }
-      if (cdOffset + cdSize > size) {
+      final eocd = parseZipEocd(tail);
+      if (eocd.centralDirOffset + eocd.centralDirSize > size) {
         throw const ZipFormatException('ZIP central directory is out of range');
       }
-      raf.setPositionSync(cdOffset);
-      final cd = raf.readSync(cdSize);
-      final cb = ByteData.sublistView(cd);
-      final entries = <ZipEntry>[];
-      var p = 0;
-      for (var i = 0; i < total; i++) {
-        if (p + 46 > cd.length ||
-            cb.getUint32(p, Endian.little) != 0x02014b50) {
-          throw const ZipFormatException('Invalid ZIP central directory');
-        }
-        final flags = cb.getUint16(p + 8, Endian.little);
-        final method = cb.getUint16(p + 10, Endian.little);
-        final comp = cb.getUint32(p + 20, Endian.little);
-        final uncomp = cb.getUint32(p + 24, Endian.little);
-        final nameLen = cb.getUint16(p + 28, Endian.little);
-        final extraLen = cb.getUint16(p + 30, Endian.little);
-        final commentLen = cb.getUint16(p + 32, Endian.little);
-        final local = cb.getUint32(p + 42, Endian.little);
-        final nameEnd = p + 46 + nameLen;
-        if (nameEnd > cd.length) {
-          throw const ZipFormatException('Truncated ZIP entry name');
-        }
-        final nameBytes = cd.sublist(p + 46, nameEnd);
-        final name = (flags & 0x800) != 0
-            ? utf8.decode(nameBytes, allowMalformed: true)
-            : latin1.decode(nameBytes, allowInvalid: true);
-        entries.add(ZipEntry(
-          name: name,
-          flags: flags,
-          method: method,
-          compressedSize: comp,
-          uncompressedSize: uncomp,
-          localOffset: local,
-        ));
-        p = nameEnd + extraLen + commentLen;
-      }
+      raf.setPositionSync(eocd.centralDirOffset);
+      final cd = raf.readSync(eocd.centralDirSize);
+      final entries = parseZipCentralDirectory(cd);
       return ZipReader._(raf, size, entries);
     } catch (_) {
       raf.closeSync();
@@ -121,13 +171,10 @@ class ZipReader {
     }
   }
 
+  @override
   ZipEntry? find(String name) => _byName[name];
 
   Uint8List readEntry(ZipEntry entry) {
-    if (entry.compressedSize == 0xFFFFFFFF ||
-        entry.uncompressedSize == 0xFFFFFFFF) {
-      throw const ZipFormatException('ZIP64 entry is not supported');
-    }
     if (entry.localOffset + 30 > _size) {
       throw const ZipFormatException('ZIP entry header is out of range');
     }
@@ -151,17 +198,7 @@ class ZipReader {
     if (packed.length != entry.compressedSize) {
       throw const ZipFormatException('Truncated ZIP entry data');
     }
-    Uint8List out;
-    if (entry.method == 0) {
-      out = packed;
-    } else if (entry.method == 8) {
-      final decoded = ZLibCodec(raw: true).decode(packed);
-      out = Uint8List.fromList(decoded);
-    } else {
-      throw ZipFormatException(
-          'Unsupported ZIP compression method ${entry.method}');
-    }
-    return out;
+    return decompressZipEntry(entry, packed);
   }
 
   Uint8List read(String name) {
@@ -170,6 +207,13 @@ class ZipReader {
     return readEntry(e);
   }
 
+  @override
+  Future<Uint8List> readEntryBytes(ZipEntry entry) async => readEntry(entry);
+
+  @override
+  Future<Uint8List> readBytes(String name) async => read(name);
+
+  @override
   void close() {
     _raf.closeSync();
   }

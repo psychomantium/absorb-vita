@@ -29,6 +29,7 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
   bool _descExpanded = false;
   String? _cover;
   bool _ebookBusy = false;
+  bool _ebookOpening = false;
   double? _ebookFraction;
   String? _ebookError;
   StreamSubscription<VitaNavEvent>? _padSub;
@@ -102,7 +103,50 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
   Future<void> _readEbook() async {
     final app = context.read<AbsAppState>();
     var book = _book;
-    if (book == null || _ebookBusy) return;
+    if (book == null || _ebookOpening || _ebookBusy) return;
+    setState(() {
+      _ebookOpening = true;
+      _ebookError = null;
+    });
+    try {
+      if (book.ebookIno.isEmpty) {
+        final full = await app.fetchBook(book.id);
+        book = full;
+        if (mounted) setState(() => _book = full);
+      }
+      final target = book;
+      String path;
+      if (app.ebooks.isDownloaded(target)) {
+        path = app.ebooks.cachePath(target);
+      } else if (app.online) {
+        // Open immediately: the reader fetches only the ZIP central directory
+        // and the pages/chapters it needs over HTTP Range instead of waiting
+        // for a 100-400 MB CBZ to download first.
+        path = '';
+      } else {
+        throw Exception(
+            'This ebook is not saved offline and the server is unreachable');
+      }
+      if (!mounted) return;
+      setState(() => _ebookOpening = false);
+      await Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => EbookReaderScreen(book: target, path: path),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _ebookOpening = false;
+        _ebookError = 'Could not open ebook: $e';
+      });
+    }
+  }
+
+  Future<void> _downloadEbook() async {
+    final app = context.read<AbsAppState>();
+    var book = _book;
+    if (book == null || _ebookBusy || _ebookOpening) return;
     setState(() {
       _ebookBusy = true;
       _ebookFraction = null;
@@ -115,7 +159,7 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
         if (mounted) setState(() => _book = full);
       }
       final target = book;
-      final path = await app.ebooks.ensureDownloaded(
+      await app.ebooks.ensureDownloaded(
         target,
         onProgress: (got, total) {
           if (!mounted) return;
@@ -129,17 +173,21 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
         },
       );
       if (!mounted) return;
-      setState(() => _ebookBusy = false);
-      await Navigator.of(context).push(
-        MaterialPageRoute(
-          builder: (_) => EbookReaderScreen(book: target, path: path),
-        ),
-      );
+      setState(() {
+        _ebookBusy = false;
+        _ebookFraction = null;
+      });
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(const SnackBar(
+            content:
+                Text('Ebook saved offline — Read will now open instantly')));
     } catch (e) {
       if (!mounted) return;
       setState(() {
         _ebookBusy = false;
-        _ebookError = 'Could not open ebook: $e';
+        _ebookFraction = null;
+        _ebookError = 'Could not save ebook offline: $e';
       });
     }
   }
@@ -309,8 +357,10 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
                             children: [
                               if (hasEbook)
                                 FilledButton.icon(
-                                  onPressed: _ebookBusy ? null : _readEbook,
-                                  icon: _ebookBusy
+                                  onPressed: (_ebookBusy || _ebookOpening)
+                                      ? null
+                                      : _readEbook,
+                                  icon: _ebookOpening
                                       ? const SizedBox(
                                           width: 16,
                                           height: 16,
@@ -318,13 +368,28 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
                                               strokeWidth: 2),
                                         )
                                       : const Icon(Icons.menu_book),
+                                  label: Text(_ebookOpening
+                                      ? 'Opening…'
+                                      : 'Read $ebookLabel'),
+                                ),
+                              if (hasEbook && !ebookCached)
+                                OutlinedButton.icon(
+                                  onPressed: (_ebookBusy || _ebookOpening)
+                                      ? null
+                                      : _downloadEbook,
+                                  icon: _ebookBusy
+                                      ? const SizedBox(
+                                          width: 16,
+                                          height: 16,
+                                          child: CircularProgressIndicator(
+                                              strokeWidth: 2),
+                                        )
+                                      : const Icon(Icons.save_alt),
                                   label: Text(_ebookBusy
                                       ? (_ebookFraction != null
-                                          ? 'Downloading ${(_ebookFraction! * 100).round()}%'
-                                          : 'Opening…')
-                                      : (ebookCached
-                                          ? 'Read $ebookLabel'
-                                          : 'Read $ebookLabel (download)')),
+                                          ? 'Saving ${(_ebookFraction! * 100).round()}%'
+                                          : 'Saving…')
+                                      : 'Save offline'),
                                 ),
                               if (hasAudio) ...[
                                 FilledButton.icon(
@@ -387,9 +452,12 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
                           if (hasEbook && !_ebookBusy) ...[
                             const SizedBox(height: 6),
                             const Text(
-                              'Tap Read to fetch the ebook/comic file to ux0:data/ABSOR0001/ebooks. '
-                              'CBZ/ZIP manga and EPUB books open in the swipe reader; the toolbar '
-                              'switches Horizontal (swipe) / Vertical mode and LTR / RTL.',
+                              'Tap Read to open the ebook/comic immediately over Wi-Fi '
+                              '(only the ZIP index and pages/chapters you view are fetched) '
+                              'or Save offline to store the whole file in '
+                              'ux0:data/ABSOR0001/ebooks for offline reading. CBZ/ZIP manga '
+                              'and EPUB books open in the swipe reader; Horizontal/Vertical '
+                              'and LTR/RTL are in the toolbar.',
                               style: TextStyle(
                                   fontSize: 11, color: Color(0xFF8E9AAE)),
                             ),
