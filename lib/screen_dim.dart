@@ -27,6 +27,7 @@ class ScreenDimController extends ChangeNotifier {
   };
 
   final PrefsStore prefs;
+  final bool Function()? canFocus;
   int autoDimSeconds = 60;
   bool dimmed = false;
 
@@ -35,7 +36,7 @@ class ScreenDimController extends ChangeNotifier {
   Timer? _timer;
   bool _started = false;
 
-  ScreenDimController(this.prefs) {
+  ScreenDimController(this.prefs, {this.canFocus}) {
     final saved = int.tryParse(prefs.getString(_key) ?? '');
     if (saved != null && (saved == 0 || options.containsKey(saved))) {
       autoDimSeconds = saved;
@@ -92,9 +93,11 @@ class ScreenDimController extends ChangeNotifier {
     VitaInput.onPressWhileMuted = null;
     notifyListeners();
     await ScreenVita.setBrightness(_baseline);
-    try {
-      await FlutterVita.configure(pad: PadMode.focus);
-    } catch (_) {}
+    if (canFocus?.call() ?? true) {
+      try {
+        await FlutterVita.configure(pad: PadMode.focus);
+      } catch (_) {}
+    }
     _schedule();
   }
 

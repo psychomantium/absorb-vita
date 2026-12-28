@@ -324,6 +324,7 @@ class SettingsScreen extends StatelessWidget {
                       'reader: swipe pages (or D-pad / L / R), switch Horizontal (landscape pages filling the '
                       'screen, swipe sideways) / Vertical (upright pages, swipe up/down), '
                       'and toggle LTR / RTL for manga.\n\n'
+                      'Rear touch is disabled. Player and Reader have a lock icon: touch/buttons are blocked until you hold SELECT for ~1 second.\n\n'
                       'Written mostly by DeepSeek. Tested on a PS Vita PCH-2000 Slim.\n\n'
                       'Based on the Absorb app by pounat (https://github.com/pounat/absorb) '
                       'for its UX and feature set; independent native PS Vita implementation, '

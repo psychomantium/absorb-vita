@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 import '../app_state.dart';
 import '../models.dart';
 import '../player.dart';
+import '../screen_lock.dart';
 import '../theme.dart';
 import '../vita_input.dart';
 
@@ -40,6 +41,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     final player = app.player;
     final book = player.book;
     if (book == null) return;
+    if (app.screenLock.locked) return;
     final p = e.pressed;
     if (p & VitaButtons.start != 0) {
       if (!player.loading) player.playPause();
@@ -84,12 +86,17 @@ class _PlayerScreenState extends State<PlayerScreen> {
     final dur = player.bookDuration;
     final fraction = dur > 0 ? (sec / dur).clamp(0.0, 1.0) : 0.0;
 
-    return Scaffold(
+    final content = Scaffold(
       appBar: VitaHeader(
         title: book.title,
         subtitle: player.currentChapterTitle,
         showBack: true,
         actions: [
+          IconButton(
+            tooltip: 'Lock screen',
+            icon: const Icon(Icons.lock_outline),
+            onPressed: () => app.screenLock.lock(),
+          ),
           IconButton(
             tooltip: 'Sync progress now',
             icon: const Icon(Icons.sync),
@@ -269,6 +276,16 @@ class _PlayerScreenState extends State<PlayerScreen> {
           ),
         ),
       ),
+    );
+    return Stack(
+      children: [
+        AbsorbPointer(absorbing: app.screenLock.locked, child: content),
+        if (app.screenLock.locked)
+          ScreenLockOverlay(
+            title: book.title,
+            subtitle: player.currentChapterTitle,
+          ),
+      ],
     );
   }
 

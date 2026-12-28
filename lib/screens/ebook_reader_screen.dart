@@ -12,6 +12,7 @@ import '../theme.dart';
 import '../vita_input.dart';
 import '../ebook_parser.dart';
 import '../remote_zip_reader.dart';
+import '../screen_lock.dart';
 import '../zip_reader.dart';
 
 /// Offline ebook / comic reader.
@@ -72,6 +73,7 @@ class _EbookReaderScreenState extends State<EbookReaderScreen> {
 
   void _onPad(VitaNavEvent e) {
     if (!mounted || !isCurrentVitaRoute(context)) return;
+    if (context.read<AbsAppState>().screenLock.locked) return;
     final p = e.pressed;
     if (p & (VitaButtons.right | VitaButtons.r) != 0) {
       _step(1);
@@ -267,6 +269,8 @@ class _EbookReaderScreenState extends State<EbookReaderScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final app = context.watch<AbsAppState>();
+    final lock = app.screenLock;
     final subtitle = _loading
         ? 'Opening…'
         : _error != null
@@ -274,7 +278,7 @@ class _EbookReaderScreenState extends State<EbookReaderScreen> {
             : 'Page ${_page + 1} / $_pageCount • '
                 '${_horizontal ? "Horizontal" : "Vertical"} • '
                 '${_comic ? (_rtl ? "RTL" : "LTR") : "Book"}';
-    return Scaffold(
+    final content = Scaffold(
       backgroundColor: Colors.black,
       appBar: VitaHeader(
         title: widget.book.title,
@@ -295,6 +299,11 @@ class _EbookReaderScreenState extends State<EbookReaderScreen> {
                 onPressed: _toggleRtl,
                 child: Text(_rtl ? '← RTL' : 'LTR →'),
               ),
+            IconButton(
+              tooltip: 'Lock screen',
+              icon: const Icon(Icons.lock_outline),
+              onPressed: () => lock.lock(),
+            ),
           ],
         ],
       ),
@@ -323,6 +332,16 @@ class _EbookReaderScreenState extends State<EbookReaderScreen> {
                   itemBuilder: (_, index) =>
                       _comic ? _buildImagePage(index) : _buildTextPage(index),
                 ),
+    );
+    return Stack(
+      children: [
+        AbsorbPointer(absorbing: lock.locked, child: content),
+        if (lock.locked)
+          ScreenLockOverlay(
+            title: widget.book.title,
+            subtitle: _loading ? 'Opening…' : 'Page ${_page + 1} / $_pageCount',
+          ),
+      ],
     );
   }
 }

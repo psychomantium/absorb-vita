@@ -4,6 +4,25 @@ Notable changes and development history for Absorb Vita.
 The README keeps the current usage/install details; older release
 notes and technical background live here.
 
+## What is in v1.23
+
+- **Rear touch disabled globally**: `main.dart` now configures
+  `RearTouch.none` instead of `RearTouch.scroll`, so swiping the back of the
+  Vita no longer scrolls/turns pages or interferes while playing audiobooks
+  or reading ebooks/manga.
+- **Screen lock** for the Player and Manga/ebook Reader:
+  - New lock icon in the top bar (`Icons.lock_outline`).
+  - While locked: front touch is absorbed by a full-screen lock overlay,
+    `PadMode.none` stops D-pad / ✕ / ○ focus activation and back navigation,
+    and screen pad shortcuts are ignored.
+  - The overlay shows book title/chapter or page and instructs
+    **“Hold SELECT for ~1 second to unlock”** (1.2 s hold verified with
+    `VitaPad.read()` so a single accidental tap does not unlock).
+  - Unlocking restores `PadMode.focus`; auto-dim still works while locked
+    (waking from dim does not re-enable pad focus until unlocked).
+  - Lock button focus is cleared on lock/unlock to avoid accidentally
+    re-locking with ✕ after unlock.
+
 ## What is in v1.22
 
 - **Much faster ebook/manga loading**:

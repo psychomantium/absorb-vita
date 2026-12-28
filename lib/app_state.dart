@@ -13,6 +13,7 @@ import 'models.dart';
 import 'player.dart';
 import 'prefs.dart';
 import 'screen_dim.dart';
+import 'screen_lock.dart';
 import 'update_checker.dart';
 
 enum BookSort { recentlyAdded, title, author, duration, progress, updated }
@@ -76,6 +77,7 @@ class AbsAppState extends ChangeNotifier {
   late final PendingProgress pending;
   late final VitaPlayer player;
   late final ScreenDimController screenDim;
+  late final ScreenLockController screenLock;
   late final BookmarkStore bookmarks;
   late final UpdateChecker updates;
   int libraryView = 0;
@@ -160,7 +162,10 @@ class AbsAppState extends ChangeNotifier {
           persist: false,
         );
       };
-      screenDim = ScreenDimController(prefs);
+      screenLock = ScreenLockController();
+      screenLock.addListener(notifyListeners);
+      screenDim =
+          ScreenDimController(prefs, canFocus: () => !screenLock.locked);
       unawaited(screenDim.start());
       bookmarks = BookmarkStore(prefs);
       updates = UpdateChecker(prefs: prefs, dataRoot: root);
@@ -545,6 +550,8 @@ class AbsAppState extends ChangeNotifier {
   void dispose() {
     _progressTimer?.cancel();
     updates.removeListener(notifyListeners);
+    screenLock.removeListener(notifyListeners);
+    screenLock.dispose();
     super.dispose();
   }
 

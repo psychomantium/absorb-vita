@@ -101,7 +101,9 @@ class _AbsVitaAppState extends State<AbsVitaApp> with WidgetsBindingObserver {
     try {
       await FlutterVita.configure(
         keepAwake: true,
-        rearTouch: RearTouch.scroll,
+        // Rear touch scrolling caused accidental input while reading/listening;
+        // keep the rear panel disabled.
+        rearTouch: RearTouch.none,
         cpuClock: CpuClock.high,
         onExit: ExitBehaviour.auto,
         psButton: PsButton.system,

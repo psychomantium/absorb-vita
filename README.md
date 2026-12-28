@@ -62,7 +62,8 @@ Optional, only if you want to deploy builds over Wi-Fi with `flutter-vita run`: 
 
 ## Using the app
 
-- **D-pad / left stick** moves focus, **✕** activates, **○** goes back. Front and rear touch work too.
+- **D-pad / left stick** moves focus, **✕** activates, **○** goes back. Front touch works; rear touch is disabled to avoid accidental swipes while listening/reading.
+- **Screen lock**: in the Player and ebook/manga reader, tap the **lock icon** in the top bar. Touch, D-pad, face buttons and back are blocked while locked (auto-dim still works); **hold SELECT for ~1 second** to unlock.
 - **Library**: browse up to 50 items per library, switch library tabs, search by title/author/series, refresh.
 - **Book details**: cover, author, duration, server listening progress, **Download / Resume / Pause / Delete / Play**.
 - **Manga & ebook reader**: CBZ/ZIP image archives and EPUB books open immediately with **Read** — only the ZIP central directory and the pages/chapters you view are fetched from the server over HTTP Range, so a 400 MB manga volume starts without downloading the whole file. **Save offline** downloads the complete file (resumable) to `ux0:data/ABSOR0001/ebooks/` for offline reading. Pages are decoded at screen resolution (~800/560 px height), images are read one page at a time so large manga files do not fill RAM, and the next page is prefetched. Swipe (or use D-pad / L / R) to turn pages. **Horizontal** view rotates pages 90° into landscape so they fill the screen and swipes sideways; **Vertical** keeps pages upright and swipes up/down. **LTR / RTL** selects left-to-right or right-to-left order for manga. CBZ pages are sorted naturally (`page2` before `page10`); EPUB text is extracted into readable pages with chapters in spine order. Supported: CBZ, ZIP, EPUB; PDF/CBR are not supported yet.
